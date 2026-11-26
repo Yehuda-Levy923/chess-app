@@ -8,7 +8,8 @@ import { encodeIds, fitting } from './src/github/gameIds.ts'
 
 // Lets the app hand reviews to the "Review games" GitHub workflow and fetch
 // the results, through the GitHub CLI you're signed in with: no token ever
-// reaches the browser. Dev server only (the app always runs under it).
+// reaches the browser. Served by scripts/serve.mjs (what the Desktop shortcut
+// runs) and by the dev and preview servers.
 //
 //   GET  /api/github/runs         recent runs, with job progress for running ones
 //   POST /api/github/review       { ids, username, depth }: review these games
@@ -77,53 +78,60 @@ export function githubPlugin(): Plugin {
   return {
     name: 'chess-app-github',
     configureServer(server) {
-      const root = server.config.root
-      // Every gh command here takes --repo; read the file each time so setting it up needs no restart.
-      const gh = (...args: string[]) => run(ghCommand() ?? 'gh', [...args, ...repoArgs(root)], root)
-
-      server.middlewares.use('/api/github', async (req, res) => {
-        if (!allowed(req)) return send(res, 403, { error: 'Not allowed' })
-        try {
-          const path = (req.url ?? '').split('?')[0]
-          if (req.method === 'GET' && path === '/runs') return send(res, 200, await runs(gh, root))
-          if (req.method === 'GET' && path === '/setup') return send(res, 200, await setupStatus(root))
-          if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' })
-
-          if (path === '/review') {
-            const body = await readBody(req)
-            const ids = (Array.isArray(body.ids) ? body.ids : []).filter((x): x is number => typeof x === 'number' && Number.isSafeInteger(x))
-            const username = typeof body.username === 'string' && /^[\w-]{1,40}$/.test(body.username) ? body.username : null
-            const depth = [16, 18, 20].includes(Number(body.depth)) ? Number(body.depth) : 16
-            if (!username || ids.length === 0) return send(res, 400, { error: 'No games to send' })
-            const sent = fitting(ids)
-            await gh('workflow', 'run', WORKFLOW, '-f', 'mode=review', '-f', `username=${username}`, '-f', `game_ids=${encodeIds(sent)}`, '-f', `depth=${depth}`, '-f', `shards=${shardsFor(sent.length)}`, '-f', 'since_days=0')
-            return send(res, 200, { sent: sent.length, left: ids.length - sent.length })
-          }
-          if (path === '/resummarize') {
-            await gh('workflow', 'run', WORKFLOW, '-f', 'mode=resummarize')
-            return send(res, 200, { started: true })
-          }
-          if (path === '/setup/cli') {
-            await installCli(root)
-            return send(res, 200, await setupStatus(root))
-          }
-          if (path === '/setup/login') return send(res, 200, await startLogin(root))
-          if (path === '/setup/fork') {
-            const body = await readBody(req)
-            const username = typeof body.username === 'string' && /^[\w-]{1,40}$/.test(body.username) ? body.username : null
-            if (!username) return send(res, 400, { error: 'Enter your chess.com username first.' })
-            return send(res, 200, await makeFork(root, username))
-          }
-          if (path === '/pull') {
-            const out = await run(process.execPath, ['scripts/pull-reviews.mjs'], root, 15 * 60_000)
-            return send(res, 200, { log: out.trim().split('\n').slice(-6) })
-          }
-          return send(res, 404, { error: 'Unknown endpoint' })
-        } catch (e) {
-          return send(res, 500, { error: e instanceof Error ? e.message : String(e) })
-        }
-      })
+      server.middlewares.use('/api/github', githubApi(server.config.root))
     },
+    configurePreviewServer(server) {
+      server.middlewares.use('/api/github', githubApi(server.config.root))
+    },
+  }
+}
+
+/** Answers a request under /api/github, with `req.url` the rest of the path. scripts/serve.mjs uses it too. */
+export function githubApi(root: string) {
+  // Every gh command here takes --repo; read the file each time so setting it up needs no restart.
+  const gh = (...args: string[]) => run(ghCommand() ?? 'gh', [...args, ...repoArgs(root)], root)
+
+  return async (req: IncomingMessage, res: ServerResponse) => {
+    if (!allowed(req)) return send(res, 403, { error: 'Not allowed' })
+    try {
+      const path = (req.url ?? '').split('?')[0]
+      if (req.method === 'GET' && path === '/runs') return send(res, 200, await runs(gh, root))
+      if (req.method === 'GET' && path === '/setup') return send(res, 200, await setupStatus(root))
+      if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' })
+
+      if (path === '/review') {
+        const body = await readBody(req)
+        const ids = (Array.isArray(body.ids) ? body.ids : []).filter((x): x is number => typeof x === 'number' && Number.isSafeInteger(x))
+        const username = typeof body.username === 'string' && /^[\w-]{1,40}$/.test(body.username) ? body.username : null
+        const depth = [16, 18, 20].includes(Number(body.depth)) ? Number(body.depth) : 16
+        if (!username || ids.length === 0) return send(res, 400, { error: 'No games to send' })
+        const sent = fitting(ids)
+        await gh('workflow', 'run', WORKFLOW, '-f', 'mode=review', '-f', `username=${username}`, '-f', `game_ids=${encodeIds(sent)}`, '-f', `depth=${depth}`, '-f', `shards=${shardsFor(sent.length)}`, '-f', 'since_days=0')
+        return send(res, 200, { sent: sent.length, left: ids.length - sent.length })
+      }
+      if (path === '/resummarize') {
+        await gh('workflow', 'run', WORKFLOW, '-f', 'mode=resummarize')
+        return send(res, 200, { started: true })
+      }
+      if (path === '/setup/cli') {
+        await installCli(root)
+        return send(res, 200, await setupStatus(root))
+      }
+      if (path === '/setup/login') return send(res, 200, await startLogin(root))
+      if (path === '/setup/fork') {
+        const body = await readBody(req)
+        const username = typeof body.username === 'string' && /^[\w-]{1,40}$/.test(body.username) ? body.username : null
+        if (!username) return send(res, 400, { error: 'Enter your chess.com username first.' })
+        return send(res, 200, await makeFork(root, username))
+      }
+      if (path === '/pull') {
+        const out = await run(process.execPath, ['scripts/pull-reviews.mjs'], root, 15 * 60_000)
+        return send(res, 200, { log: out.trim().split('\n').slice(-6) })
+      }
+      return send(res, 404, { error: 'Unknown endpoint' })
+    } catch (e) {
+      return send(res, 500, { error: e instanceof Error ? e.message : String(e) })
+    }
   }
 }
 

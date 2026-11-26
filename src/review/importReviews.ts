@@ -3,8 +3,8 @@ import { SUMMARY_FORMAT, summarize, type GameSummary } from './summary'
 import type { Review } from './types'
 
 // Imports reviews made by the "Review games" GitHub workflow. scripts/pull-reviews.mjs
-// downloads them into ci-reviews/ and lists them in ci-reviews/index.json; the dev
-// server serves that folder, so this only works under `npm run dev`.
+// downloads them into ci-reviews/ and lists them in ci-reviews/index.json, which
+// scripts/serve.mjs and the dev server both serve.
 
 const INDEX = '/ci-reviews/index.json'
 const IMPORTED = 'importedReviewFiles'

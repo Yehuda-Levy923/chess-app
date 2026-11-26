@@ -1,6 +1,6 @@
 // The app's side of github-plugin.ts: starting review runs on GitHub and
-// fetching what they made. Only works under the dev server, which is how the
-// app always runs.
+// fetching what they made. Needs a server that has those routes: scripts/serve.mjs
+// (how the Desktop shortcut runs the app) or the dev server.
 
 export type CloudRun = {
   id: number
