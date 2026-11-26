@@ -8,6 +8,7 @@ import { DivergingBars, LineChart, PerfBar } from './charts'
 import { byMonth, comparePeriods, findings, type RankedFinding } from './findings'
 import { derived } from './derived'
 import type { Drill } from './GamesDrawer'
+import { formatDate } from './dates'
 import { clockAdvice, secs } from './technique'
 
 type Props = {
@@ -26,20 +27,97 @@ type Props = {
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`
 const signed = (x: number, digits = 1) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(digits)}`
 
-export function InsightsSummary({ games, history, periodDays, ratingClass, reviewed, onDrill }: Props) {
+/**
+ * The strip above every section: rating, score and the rest over the filter's
+ * period, each with its change against the period before. All time compares
+ * the last 90 days.
+ */
+export function InsightsKpis({ games, history, periodDays, ratingClass, onDrill }: Omit<Props, 'reviewed'>) {
+  const days = periodDays ?? 90
+  const now = Date.now() / 1000
+  const scope = derived(games, 'scope', () => inScope(history, games))
+  const { current, previous } = derived(scope, `periods:${days}`, () => comparePeriods(scope, days, now))
+  const inPeriod = () => scope.filter((g) => g.endTime > now - days * 86400)
+  const series = derived(scope, `rating:${ratingClass}`, () => ratingSeries(scope, ratingClass))
+  const ratingNow = series.at(-1)?.rating ?? null
+  const ratingThen = [...series].reverse().find((p) => p.t <= now - days * 86400)?.rating ?? null
+  const versus = `against the ${days} days before`
+
+  return (
+    <dl className="kpis" aria-label={`Last ${days} days`}>
+      <div className="kpi kpis-period" title={`Each change is ${versus}`}>
+        <dt>Period</dt>
+        <dd>Last {days} days</dd>
+      </div>
+      <div className="kpi">
+        <dt title={`Your latest ${ratingClass} rating; the change is ${versus}`}>{cap(ratingClass)} rating</dt>
+        <dd>
+          <span className="kpi-value num">{ratingNow?.toLocaleString() ?? '–'}</span>
+          {ratingNow !== null && ratingThen !== null && <span className="kpi-delta num">{signed(ratingNow - ratingThen, 0)}</span>}
+        </dd>
+      </div>
+      <div className="kpi">
+        <dt title={`Points per game; the change is ${versus}`}>Score</dt>
+        <dd>
+          <button className="kpi-value num" title="List these games" onClick={() => onDrill({ title: `Games in the last ${days} days`, games: inPeriod() })}>
+            {current.games ? pct(current.actual) : '–'}
+          </button>
+          {current.games > 0 && previous.games > 0 && <span className="kpi-delta num">{signed((current.actual - previous.actual) * 100)}</span>}
+        </dd>
+      </div>
+      <div className="kpi">
+        <dt title={`Points per 100 games above or below what the ratings predicted; the change is ${versus}`}>Against your ratings</dt>
+        <dd>
+          <span className="kpi-value num">{current.games ? signed((current.actual - current.expected) * 100) : '–'}</span>
+          {current.games > 0 && previous.games > 0 && (
+            <span className="kpi-delta num">{signed((current.actual - current.expected - (previous.actual - previous.expected)) * 100)}</span>
+          )}
+        </dd>
+      </div>
+      <div className="kpi">
+        <dt title={`Games played; the change is ${versus}`}>Games</dt>
+        <dd>
+          <span className="kpi-value num">{current.games.toLocaleString()}</span>
+          {previous.games > 0 && <span className="kpi-delta num">{signed(current.games - previous.games, 0)}</span>}
+        </dd>
+      </div>
+      <div className="kpi">
+        <dt title={`Share of your losses that were on time; the change is ${versus}`}>Losses on time</dt>
+        <dd>
+          <button
+            className="kpi-value num"
+            title="List these games"
+            onClick={() => onDrill({ title: `Lost on time, last ${days} days`, games: inPeriod().filter((g) => g.outcome === 'lost' && g.how === 'timeout') })}
+          >
+            {current.losses ? pct(current.lostOnTime / current.losses) : '–'}
+          </button>
+          {current.losses > 0 && previous.losses > 0 && (
+            <span className="kpi-delta num">{signed((current.lostOnTime / current.losses - previous.lostOnTime / previous.losses) * 100)}</span>
+          )}
+        </dd>
+      </div>
+    </dl>
+  )
+}
+
+export function InsightsSummary({ games, history, ratingClass, reviewed, onDrill }: Omit<Props, 'periodDays'>) {
   const { weaknesses, strengths, tested } = derived(games, 'findings', () => findings(games, {}, history))
   const clear = weaknesses.filter((f) => f.confidence === 'clear')
   const possible = weaknesses.filter((f) => f.confidence === 'possible')
 
-  // Trend: the filter's period against the one before it; all time compares the last 90 days.
-  const days = periodDays ?? 90
-  const now = Date.now() / 1000
   const scope = derived(games, 'scope', () => inScope(history, games))
-  const { current, previous } = comparePeriods(scope, days, now)
-  const inPeriod = scope.filter((g) => g.endTime > now - days * 86400)
   const series = derived(scope, `rating:${ratingClass}`, () => ratingSeries(scope, ratingClass))
-  const ratingNow = series.at(-1)?.rating ?? null
-  const ratingThen = [...series].reverse().find((p) => p.t <= now - days * 86400)?.rating ?? null
+  const ratingPoints = derived(series, 'points', () =>
+    thin(series).map((p) => ({
+      x: p.t,
+      y: p.rating,
+      tip: (
+        <>
+          <span className="num">{p.rating}</span> <span className="dim">{formatDate(p.t)}</span>
+        </>
+      ),
+    })),
+  )
 
   const drillFinding = (f: RankedFinding) =>
     onDrill({
@@ -78,60 +156,6 @@ export function InsightsSummary({ games, history, periodDays, ratingClass, revie
 
   return (
     <div className="sum">
-      <dl className="kpis">
-        <div className="kpi">
-          <dt>{cap(ratingClass)} rating</dt>
-          <dd>
-            <span className="kpi-value num">{ratingNow?.toLocaleString() ?? '–'}</span>
-            {ratingNow !== null && ratingThen !== null && <span className="kpi-delta num">{signed(ratingNow - ratingThen, 0)}</span>}
-          </dd>
-        </div>
-        <div className="kpi">
-          <dt>Score</dt>
-          <dd>
-            <button className="kpi-value num" onClick={() => onDrill({ title: `Games in the last ${days} days`, games: inPeriod })}>
-              {current.games ? pct(current.actual) : '–'}
-            </button>
-            {current.games > 0 && previous.games > 0 && <span className="kpi-delta num">{signed((current.actual - previous.actual) * 100)}</span>}
-          </dd>
-        </div>
-        <div className="kpi">
-          <dt>Against your ratings</dt>
-          <dd>
-            <span className="kpi-value num">{current.games ? signed((current.actual - current.expected) * 100) : '–'}</span>
-            {current.games > 0 && previous.games > 0 && (
-              <span className="kpi-delta num" title="Change from the period before">
-                {signed((current.actual - current.expected - (previous.actual - previous.expected)) * 100)}
-              </span>
-            )}
-          </dd>
-        </div>
-        <div className="kpi">
-          <dt>Games</dt>
-          <dd>
-            <span className="kpi-value num">{current.games.toLocaleString()}</span>
-            {previous.games > 0 && <span className="kpi-delta num">{signed(current.games - previous.games, 0)}</span>}
-          </dd>
-        </div>
-        <div className="kpi">
-          <dt>Losses on time</dt>
-          <dd>
-            <button
-              className="kpi-value num"
-              onClick={() => onDrill({ title: `Lost on time, last ${days} days`, games: inPeriod.filter((g) => g.outcome === 'lost' && g.how === 'timeout') })}
-            >
-              {current.losses ? pct(current.lostOnTime / current.losses) : '–'}
-            </button>
-            {current.losses > 0 && previous.losses > 0 && (
-              <span className="kpi-delta num">{signed((current.lostOnTime / current.losses - previous.lostOnTime / previous.losses) * 100)}</span>
-            )}
-          </dd>
-        </div>
-        <p className="kpis-caption">
-          Last {days} days, change against the {days} before. "Against your ratings" is points per 100 games above or below what the ratings predicted.
-        </p>
-      </dl>
-
       <div className="sum-grid">
         <section className="sum-main">
           <h2>What's costing you points</h2>
@@ -189,15 +213,8 @@ export function InsightsSummary({ games, history, periodDays, ratingClass, revie
               {
                 id: 'rating',
                 name: 'Rating',
-                points: thin(series).map((p) => ({
-                  x: p.t,
-                  y: p.rating,
-                  tip: (
-                    <>
-                      <span className="num">{p.rating}</span> <span className="dim">{formatDay(p.t)}</span>
-                    </>
-                  ),
-                })),
+                points: ratingPoints,
+
               },
             ]}
           />
@@ -270,12 +287,11 @@ function thin<T>(points: T[], max = 500): T[] {
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-function monthName(start: number, long = false): string {
-  return new Date(start * 1000).toLocaleDateString(undefined, long ? { month: 'long', year: 'numeric' } : { month: 'short' })
-}
+const monthLong = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
+const monthShort = new Intl.DateTimeFormat(undefined, { month: 'short' })
 
-function formatDay(t: number): string {
-  return new Date(t * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+function monthName(start: number, long = false): string {
+  return (long ? monthLong : monthShort).format(start * 1000)
 }
 
 /** One line on converting and defending, each figure opening its games. */

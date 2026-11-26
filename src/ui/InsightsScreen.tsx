@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Activity, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ChessComGame } from '../chesscom/api'
 import { reviewBatch, type BatchProgress } from '../review/batch'
 import { getEngine } from '../stockfish/shared'
 import type { ReviewedGame } from '../insights/engineStats'
-import type { Side } from '../insights/facts'
-import { applyFilter, type Filter } from '../insights/stats'
+import type { GameFacts, Side } from '../insights/facts'
+import { applyFilter } from '../insights/stats'
+import { derived } from './derived'
 import { EngineInsights } from './EngineInsights'
 import { GamesDrawer, type Drill } from './GamesDrawer'
 import { InsightsActivity } from './InsightsActivity'
@@ -14,29 +15,44 @@ import { InsightsResults } from './InsightsResults'
 import { InsightsGeography } from './InsightsGeography'
 import { InsightsMoves } from './InsightsMoves'
 import { InsightsSkills } from './InsightsSkills'
-import { InsightsSummary } from './InsightsSummary'
+import { InsightsKpis, InsightsSummary } from './InsightsSummary'
 import { InsightsTactics } from './InsightsTactics'
 import { ChoiceRow, colourOptions } from './ChoiceRow'
 import { useHistory } from './history'
 import { ImportReviews } from './ImportReviews'
+import { notForBoard } from './keys'
+import { PageVisible, usePageVisible } from './pageVisible'
 import './InsightsScreen.css'
 
 type Props = { username: string; onOpen: (game: ChessComGame, ply?: number) => void }
 
 type Tab = 'summary' | 'skills' | 'openings' | 'results' | 'moves' | 'tactics' | 'clock' | 'activity' | 'geography' | 'engine'
 
-const TABS: { id: Tab; name: string }[] = [
-  { id: 'summary', name: 'Summary' },
-  { id: 'skills', name: 'Skills' },
-  { id: 'openings', name: 'Openings' },
-  { id: 'results', name: 'Results' },
-  { id: 'moves', name: 'Moves' },
-  { id: 'tactics', name: 'Tactics' },
-  { id: 'clock', name: 'Clock' },
-  { id: 'activity', name: 'Activity' },
-  { id: 'geography', name: 'Geography' },
-  { id: 'engine', name: 'Engine' },
+/** Sections that work from every game first, then the ones that need engine reviews. */
+const GROUPS: { name: string | null; tabs: { id: Tab; name: string }[] }[] = [
+  {
+    name: null,
+    tabs: [
+      { id: 'summary', name: 'Summary' },
+      { id: 'openings', name: 'Openings' },
+      { id: 'results', name: 'Results' },
+      { id: 'clock', name: 'Clock' },
+      { id: 'activity', name: 'Activity' },
+      { id: 'geography', name: 'Geography' },
+    ],
+  },
+  {
+    name: 'Engine reviews',
+    tabs: [
+      { id: 'engine', name: 'Accuracy' },
+      { id: 'skills', name: 'Skills' },
+      { id: 'moves', name: 'Moves' },
+      { id: 'tactics', name: 'Tactics' },
+    ],
+  },
 ]
+
+const TABS = GROUPS.flatMap((g) => g.tabs)
 
 const DAY = 86400
 
@@ -50,9 +66,30 @@ const PERIODS = [
   { id: '30', name: 'Last 30 days', days: 30 },
 ] as const
 
+type PeriodId = (typeof PERIODS)[number]['id']
+
+/** The games one filter shows, worked out once per filter and kept while the history stays the same. */
+type FilteredView = { shown: GameFacts[]; reviewed: ReviewedGame[]; unreviewed: ChessComGame[] }
+
+// Sections re-render only when their own inputs change, so a running batch or
+// an open drawer doesn't redraw them.
+const Summary = memo(InsightsSummary)
+const Kpis = memo(InsightsKpis)
+const Openings = memo(InsightsOpenings)
+const Results = memo(InsightsResults)
+const Clock = memo(InsightsClock)
+const ActivitySection = memo(InsightsActivity)
+const Geography = memo(InsightsGeography)
+const Accuracy = memo(EngineInsights)
+const Skills = memo(InsightsSkills)
+const Moves = memo(InsightsMoves)
+const Tactics = memo(InsightsTactics)
+const Import = memo(ImportReviews)
+
 export function InsightsScreen({ username, onOpen }: Props) {
   // The history is loaded once for the whole app; this screen only filters and draws it.
   const { games, facts, summaries, progress, error, byUuid, summaryById, refreshSummaries: refreshReviewed } = useHistory()
+  const pageVisible = usePageVisible()
   // Tab and filters are remembered between visits; a bad stored value just means the defaults.
   const saved = useMemo(() => readSaved(), [])
   const [tab, setTab] = useState<Tab>(TABS.some((t) => t.id === saved.tab) ? (saved.tab as Tab) : 'summary')
@@ -60,7 +97,7 @@ export function InsightsScreen({ username, onOpen }: Props) {
   const [openingFocus, setOpeningFocus] = useState<string | null>(null)
   const [timeClass, setTimeClass] = useState<string>(saved.timeClass ?? 'all')
   const [side, setSide] = useState<Side | 'both'>(saved.side ?? 'both')
-  const [period, setPeriod] = useState<(typeof PERIODS)[number]['id']>(PERIODS.some((p) => p.id === saved.period) ? (saved.period as (typeof PERIODS)[number]['id']) : 'all')
+  const [period, setPeriod] = useState<PeriodId>(PERIODS.some((p) => p.id === saved.period) ? (saved.period as PeriodId) : 'all')
   useEffect(() => {
     try {
       localStorage.setItem('insights', JSON.stringify({ tab, timeClass, side, period }))
@@ -74,18 +111,6 @@ export function InsightsScreen({ username, onOpen }: Props) {
   const batchCtrl = useRef<AbortController | null>(null)
   useEffect(() => () => batchCtrl.current?.abort(), [])
 
-  const startBatch = (candidates: ChessComGame[]) => {
-    const ctrl = new AbortController()
-    batchCtrl.current = ctrl
-    setBatch({ progress: { done: 0, total: candidates.length, current: null, positions: null, engineRuns: 0 }, ctrl })
-    reviewBatch(candidates, BATCH_DEPTH, getEngine(), (progress) => setBatch((b) => (b && b.ctrl === ctrl ? { ...b, progress } : b)), ctrl.signal)
-      .catch((e) => console.error(e))
-      .finally(() => {
-        setBatch((b) => (b && b.ctrl === ctrl ? null : b))
-        refreshReviewed()
-      })
-  }
-
   const closeDrill = useCallback(() => setDrill(null), [])
 
   const timeClasses = useMemo(() => {
@@ -94,28 +119,91 @@ export function InsightsScreen({ username, onOpen }: Props) {
     return [...counts].sort((a, b) => b[1] - a[1])
   }, [facts])
 
-  const filter: Filter = useMemo(() => {
-    const days = PERIODS.find((p) => p.id === period)!.days
-    return { timeClass, side, since: days === null ? null : Math.floor(Date.now() / 1000) - days * DAY }
-  }, [timeClass, side, period])
+  // The filter row answers on the click's own frame; the sections catch up
+  // with the deferred copy, in the background, while the old numbers dim.
+  const filterKey = `${timeClass}|${side}|${period}`
+  const shownKey = useDeferredValue(filterKey)
+  const pending = shownKey !== filterKey
+  // Likewise a section: the index marks it at once, and a section opened for the first time draws after that frame.
+  // It also opens with no section drawn, so arriving here from another page paints first.
+  const shownTab = useDeferredValue<Tab | null>(tab, null)
+  const [shownClass, shownSide, shownPeriod] = shownKey.split('|') as [string, Side | 'both', PeriodId]
+  const periodDays = PERIODS.find((p) => p.id === shownPeriod)!.days
 
-  const shown = useMemo(() => (facts ? applyFilter(facts, filter) : []), [facts, filter])
-  /** Reviewed games in the current filter, so engine stats follow the filters too. */
-  const shownReviewed: ReviewedGame[] = useMemo(() => {
-    const bySummary = new Map(summaries.map((s) => [s.gameId, s]))
-    return shown.flatMap((f) => {
-      const summary = bySummary.get(f.id)
-      return summary ? [{ summary, facts: f, chessComAccuracy: byUuid.get(f.id)?.accuracies?.[f.side] ?? null }] : []
-    })
-  }, [summaries, shown, byUuid])
+  // One entry per filter tried, so going back to a filter finds the same arrays
+  // and every section's cached numbers with them.
+  const views = useMemo(() => new Map<string, FilteredView>(), [facts, games, summaryById, byUuid])
+  const view = useMemo((): FilteredView | null => {
+    if (!facts || !games) return null
+    let v = views.get(shownKey)
+    if (!v) {
+      const shown = applyFilter(facts, { timeClass: shownClass, side: shownSide, since: periodDays === null ? null : Math.floor(Date.now() / 1000) - periodDays * DAY })
+      // Reviewed games in the filter, so engine stats follow the filters too.
+      const reviewed = shown.flatMap((f) => {
+        const summary = summaryById.get(f.id)
+        return summary ? [{ summary, facts: f, chessComAccuracy: byUuid.get(f.id)?.accuracies?.[f.side] ?? null }] : []
+      })
+      // Games in the filter with no review yet, newest first.
+      const ids = new Set(shown.map((g) => g.id))
+      const unreviewed = games.filter((g) => ids.has(g.uuid) && !summaryById.has(g.uuid))
+      v = { shown, reviewed, unreviewed }
+      views.set(shownKey, v)
+    }
+    return v
+  }, [views, shownKey, facts, games, summaryById, byUuid, shownClass, shownSide, periodDays])
 
-  /** Games in the current filter with no review yet, newest first. */
-  const unreviewed = useMemo(() => {
-    if (!games) return []
-    const ids = new Set(shown.map((g) => g.id))
-    const done = new Set(summaries.map((r) => r.gameId))
-    return games.filter((g) => ids.has(g.uuid) && !done.has(g.uuid))
-  }, [games, shown, summaries])
+  const ratingClass = shownClass === 'all' ? (timeClasses[0]?.[0] ?? 'blitz') : shownClass
+  const clockGames = view && (shownClass === 'all' ? derived(view.shown, `class:${ratingClass}`, () => view.shown.filter((g) => g.timeClass === ratingClass)) : view.shown)
+
+  const unreviewed = view?.unreviewed
+  const startBatch = useCallback(
+    (n: number) => {
+      const candidates = (unreviewed ?? []).slice(0, n)
+      const ctrl = new AbortController()
+      batchCtrl.current = ctrl
+      setBatch({ progress: { done: 0, total: candidates.length, current: null, positions: null, engineRuns: 0 }, ctrl })
+      reviewBatch(candidates, BATCH_DEPTH, getEngine(), (progress) => setBatch((b) => (b && b.ctrl === ctrl ? { ...b, progress } : b)), ctrl.signal)
+        .catch((e) => console.error(e))
+        .finally(() => {
+          setBatch((b) => (b && b.ctrl === ctrl ? null : b))
+          refreshReviewed()
+        })
+    },
+    [unreviewed, refreshReviewed],
+  )
+  const stopBatch = useCallback(() => batchCtrl.current?.abort(), [])
+
+  // Only the section in view is drawn with the current filter. A section opened
+  // before stays mounted, hidden, with what it last drew, so going back to it
+  // costs nothing, and sections nobody is looking at never take the main thread
+  // from a click.
+  const kept = useRef<Partial<Record<Tab, ReactNode>>>({})
+
+  const panelRef = useRef<HTMLElement>(null)
+  const openTab = useCallback((t: Tab) => {
+    setOpeningFocus(null)
+    setTab(t)
+    // Scrolled down past the bar: start the new section at its top.
+    const panel = panelRef.current
+    if (panel && panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ block: 'start' })
+  }, [])
+  const openOpening = useCallback((family: string) => {
+    setOpeningFocus(family)
+    setTab('openings')
+  }, [])
+
+  // [ and ] step through the sections, while this page is in view and nothing covers it.
+  useEffect(() => {
+    if (!pageVisible) return
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key !== '[' && e.key !== ']') || notForBoard(e) || document.querySelector('.sheet')) return
+      e.preventDefault()
+      const i = TABS.findIndex((t) => t.id === tab)
+      openTab(TABS[(i + (e.key === ']' ? 1 : TABS.length - 1)) % TABS.length].id)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [pageVisible, tab, openTab])
 
   if (error) {
     return (
@@ -125,7 +213,7 @@ export function InsightsScreen({ username, onOpen }: Props) {
     )
   }
 
-  if (!facts) {
+  if (!facts || !view || !clockGames) {
     return (
       <main className="insights-status">
         <h1>{username}</h1>
@@ -149,6 +237,37 @@ export function InsightsScreen({ username, onOpen }: Props) {
     )
   }
 
+  const sections: Record<Tab, ReactNode> = {
+    summary: <Summary games={view.shown} history={facts} ratingClass={ratingClass} reviewed={view.reviewed} onDrill={setDrill} />,
+    openings: (
+      <Openings key={openingFocus ?? ''} games={view.shown} filterSide={shownSide === 'both' ? null : shownSide} onDrill={setDrill} focus={openingFocus} summaries={summaryById} />
+    ),
+    results: <Results games={view.shown} reviewed={view.reviewed} onDrill={setDrill} />,
+    clock: <Clock games={clockGames} timeClass={ratingClass} onDrill={setDrill} />,
+    activity: <ActivitySection games={view.shown} onDrill={setDrill} />,
+    geography: <Geography games={view.shown} history={facts} onDrill={setDrill} />,
+    engine: (
+      <>
+        <Accuracy
+          games={view.reviewed}
+          totalGames={view.shown.length}
+          unreviewed={view.unreviewed}
+          batch={batch?.progress ?? null}
+          onBatch={startBatch}
+          onStop={stopBatch}
+          history={facts}
+          onDrill={setDrill}
+          onOpening={openOpening}
+        />
+        <Import hasReviews={summaries.length > 0} onImported={refreshReviewed} />
+      </>
+    ),
+    skills: <Skills games={view.reviewed} onDrill={setDrill} />,
+    moves: <Moves games={view.reviewed} onDrill={setDrill} />,
+    tactics: <Tactics games={view.reviewed} onDrill={setDrill} />,
+  }
+  if (shownTab && view.shown.length > 0) kept.current[shownTab] = sections[shownTab]
+
   return (
     <main className="insights">
       <header className="insights-head">
@@ -167,71 +286,48 @@ export function InsightsScreen({ username, onOpen }: Props) {
         </div>
       </header>
 
-      <section className="insights-panel">
-        <nav className="tabs">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              className={tab === t.id ? 'on' : ''}
-              onClick={() => {
-                setOpeningFocus(null)
-                setTab(t.id)
-              }}
-            >
-              {t.name}
-            </button>
+      {view.shown.length > 0 && (
+        <div className={`insights-strip ${pending ? 'insights-pending' : ''}`}>
+          <Kpis games={view.shown} history={facts} periodDays={periodDays} ratingClass={ratingClass} onDrill={setDrill} />
+        </div>
+      )}
+
+      <section className="insights-panel" ref={panelRef}>
+        <nav className="tabs insights-index" role="tablist" aria-label="Sections">
+          {GROUPS.map((g) => (
+            <div key={g.name ?? 'games'} className="insights-index-group" role="presentation">
+              {g.name && (
+                <span className="insights-index-name" title={`${view.reviewed.length.toLocaleString()} of the ${view.shown.length.toLocaleString()} games in this filter are reviewed`}>
+                  {g.name}
+                </span>
+              )}
+              {g.tabs.map((t) => (
+                <button
+                  key={t.id}
+                  role="tab"
+                  data-section={t.id}
+                  aria-selected={tab === t.id}
+                  className={tab === t.id ? 'on' : ''}
+                  title={`${t.name} ([ and ] step through the sections)`}
+                  aria-keyshortcuts="[ ]"
+                  onClick={() => openTab(t.id)}
+                >
+                  {t.name}
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
-        <div className="insights-body">
-          {shown.length === 0 ? (
+        <div className={`insights-body ${pending || shownTab !== tab ? 'insights-pending' : ''}`}>
+          {view.shown.length === 0 ? (
             <p className="dim">No games match these filters.</p>
-          ) : tab === 'summary' ? (
-            <InsightsSummary
-              games={shown}
-              history={facts}
-              periodDays={PERIODS.find((p) => p.id === period)!.days}
-              ratingClass={timeClass === 'all' ? timeClasses[0][0] : timeClass}
-              reviewed={shownReviewed}
-              onDrill={setDrill}
-            />
-          ) : tab === 'results' ? (
-            <InsightsResults games={shown} reviewed={shownReviewed} onDrill={setDrill} />
-          ) : tab === 'openings' ? (
-            <InsightsOpenings key={openingFocus ?? ''} games={shown} filterSide={side === 'both' ? null : side} onDrill={setDrill} focus={openingFocus} summaries={summaryById} />
-          ) : tab === 'clock' ? (
-            <InsightsClock
-              games={timeClass === 'all' ? shown.filter((g) => g.timeClass === timeClasses[0][0]) : shown}
-              timeClass={timeClass === 'all' ? timeClasses[0][0] : timeClass}
-              onDrill={setDrill}
-            />
-          ) : tab === 'activity' ? (
-            <InsightsActivity games={shown} onDrill={setDrill} />
-          ) : tab === 'skills' ? (
-            <InsightsSkills games={shownReviewed} onDrill={setDrill} />
-          ) : tab === 'moves' ? (
-            <InsightsMoves games={shownReviewed} onDrill={setDrill} />
-          ) : tab === 'tactics' ? (
-            <InsightsTactics games={shownReviewed} onDrill={setDrill} />
-          ) : tab === 'geography' ? (
-            <InsightsGeography games={shown} history={facts} onDrill={setDrill} />
           ) : (
-            <>
-              <ImportReviews hasReviews={summaries.length > 0} onImported={refreshReviewed} />
-              <EngineInsights
-                games={shownReviewed}
-                totalGames={shown.length}
-                unreviewed={unreviewed}
-                batch={batch?.progress ?? null}
-                onBatch={(n) => startBatch(unreviewed.slice(0, n))}
-                onStop={() => batch?.ctrl.abort()}
-                history={facts}
-                onDrill={setDrill}
-                onOpening={(family) => {
-                  setOpeningFocus(family)
-                  setTab('openings')
-                }}
-              />
-            </>
+            TABS.filter((t) => kept.current[t.id] !== undefined).map((t) => (
+              <Activity key={t.id} mode={shownTab === t.id ? 'visible' : 'hidden'}>
+                {/* Boards check this before measuring, and a hidden section's board can't be measured. */}
+                <PageVisible.Provider value={pageVisible && shownTab === t.id}>{kept.current[t.id]}</PageVisible.Provider>
+              </Activity>
+            ))
           )}
         </div>
       </section>

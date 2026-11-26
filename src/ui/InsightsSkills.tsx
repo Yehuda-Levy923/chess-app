@@ -20,7 +20,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
  */
 export function InsightsSkills({ games, onDrill }: Props) {
   const cloud = useCloud()
-  const stats = derived(games, 'skills-tab', () => ({ rows: phaseSkills(games), covered: withPhases(games), tactics: tacticsBothWays(games) }))
+  const stats = derived(games, 'skills-tab', () => ({ rows: phaseSkills(games), covered: withPhases(games), tactics: derived(games, 'tactics', () => tacticsBothWays(games)) }))
   if (games.length === 0) return <p className="dim">These come from reviewed games, and none in this filter are reviewed.</p>
   const missing = games.length - stats.covered
 

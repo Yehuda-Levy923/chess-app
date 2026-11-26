@@ -650,6 +650,17 @@
   border-top: 1px solid var(--rule-strong);
 }
 
+/* Fifty families would run the page twice the board's height; the list scrolls in
+   its own frame beside the board instead. Phones keep one long list. */
+@media (min-width: 961px) {
+  .opening-rows {
+    max-height: max(320px, calc(100vh - 330px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+}
+
 .opening-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 48px 52px 46px;
@@ -964,12 +975,23 @@ button.kpi-value:hover {
   color: var(--ink-2);
 }
 
-.kpis-caption {
-  flex-basis: 100%;
-  margin: 0;
-  padding: 0 0 10px;
-  font-size: 12px;
-  color: var(--ink-3);
+.insights-strip .kpis {
+  margin: 0 0 18px;
+}
+
+.kpis-period {
+  flex: 0 1 120px;
+}
+
+.kpis-period dd {
+  margin-top: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.kpi dt[title] {
+  cursor: help;
 }
 
 .sum-grid {
@@ -981,6 +1003,11 @@ button.kpi-value:hover {
 .sum-main,
 .sum-side {
   min-width: 0;
+}
+
+.sum-main > h2:first-child,
+.sum-side > h2:first-child {
+  margin-top: 0;
 }
 
 .sum-sub {
@@ -1555,14 +1582,53 @@ button.kpi-value:hover {
   font-size: 11px;
 }
 
-/* Ten tabs: scroll sideways on narrow windows rather than wrap. */
-.insights-panel .tabs {
+/* The section index stays at the top of the window while a section scrolls,
+   so another section is always one click away. It scrolls sideways on narrow
+   windows rather than wrap. */
+.insights-index {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  gap: 0;
   overflow-x: auto;
   scrollbar-width: none;
+  background: var(--surface-raised);
+  border-radius: 3px 3px 0 0;
+}
+
+.insights-index-group {
+  display: flex;
+  flex: none;
+  gap: 18px;
+}
+
+/* Sections from engine reviews: set apart, under their own name. */
+.insights-index-group + .insights-index-group {
+  margin-left: 22px;
+  padding-left: 22px;
+  border-left: 1px solid var(--rule);
+}
+
+.insights-index-name {
+  align-self: center;
+  font-size: 12px;
+  color: var(--ink-3);
+  white-space: nowrap;
 }
 
 .insights-panel .tabs button {
   flex: none;
+}
+
+/* A filter change shows at once; the numbers it replaces dim until the new ones are ready. */
+.insights-strip,
+.insights-body {
+  transition: opacity 120ms;
+}
+
+.insights-pending {
+  opacity: 0.55;
+  transition-delay: 80ms;
 }
 
 /* A second line under a row's name, saying what it means. */
@@ -1673,4 +1739,29 @@ button.kpi-value:hover {
 
 .geography-table {
   max-width: 720px;
+}
+
+/* Read-only figures as inline label and value pairs divided by hairlines. */
+.highlights {
+  margin: 0;
+  font-size: 13px;
+}
+
+.highlights > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.highlights dt {
+  color: var(--ink-2);
+}
+
+.highlights dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
 }

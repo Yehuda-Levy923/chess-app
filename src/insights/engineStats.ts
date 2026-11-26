@@ -28,10 +28,13 @@ const MOVE_BANDS = [
 
 /** Mean per-move accuracy of the player's moves, by move number band. */
 export function accuracyByMove(games: ReviewedGame[]): { label: string; accuracy: number | null; moves: number }[] {
-  return MOVE_BANDS.map((b) => {
-    const m = meanOf(myMoves(games), (x) => x.moveNo >= b.lo && x.moveNo <= b.hi)
-    return { label: b.label, accuracy: m.mean, moves: m.n }
-  })
+  // One pass over the moves, not one per band: there are hundreds of thousands of them.
+  const byBand = MOVE_BANDS.map((): number[] => [])
+  for (const m of myMoves(games)) {
+    const i = MOVE_BANDS.findIndex((b) => m.moveNo >= b.lo && m.moveNo <= b.hi)
+    if (i >= 0) byBand[i].push(m.accuracy)
+  }
+  return MOVE_BANDS.map((b, i) => ({ label: b.label, accuracy: stats(byBand[i]).mean, moves: byBand[i].length }))
 }
 
 /** Share of the player's moves given each label. */
@@ -48,11 +51,10 @@ export function moveQuality(games: ReviewedGame[]): Map<Label, number> {
 
 /** Mean accuracy and move count for each piece the player moved. */
 export function accuracyByPiece(games: ReviewedGame[]): Record<PieceType, { accuracy: number | null; moves: number }> {
+  const byPiece: Record<PieceType, number[]> = { p: [], n: [], b: [], r: [], q: [], k: [] }
+  for (const m of myMoves(games)) if (m.label !== 'book') byPiece[m.piece].push(m.accuracy)
   const out = {} as Record<PieceType, { accuracy: number | null; moves: number }>
-  for (const p of ['p', 'n', 'b', 'r', 'q', 'k'] as PieceType[]) {
-    const m = meanOf(myMoves(games), (x) => x.piece === p && x.label !== 'book')
-    out[p] = { accuracy: m.mean, moves: m.n }
-  }
+  for (const p of Object.keys(byPiece) as PieceType[]) out[p] = { accuracy: stats(byPiece[p]).mean, moves: byPiece[p].length }
   return out
 }
 
@@ -159,7 +161,7 @@ export type MoveBand = {
  * without this the scramble looks like the player's best phase.
  */
 export function accuracyByClock(games: ReviewedGame[], { contestedOnly = true }: { contestedOnly?: boolean } = {}): MoveBand[] {
-  const moves = [...myMoves(games)].filter(
+  const moves = myMoves(games).filter(
     (m) => m.label !== 'book' && m.clockShare !== null && (!contestedOnly || m.winBefore === null || (m.winBefore >= CONTESTED.lo && m.winBefore <= CONTESTED.hi)),
   )
   return CLOCK_BANDS.map((b) => {
@@ -310,8 +312,7 @@ function group(label: string, games: ReviewedGame[]): GameGroup {
   let score = 0
   for (const g of games) {
     score += g.facts.outcome === 'won' ? 1 : g.facts.outcome === 'drawn' ? 0.5 : 0
-    const me = colorOf(g)
-    for (let i = 0; i < g.summary.labels.length; i++) if (colorAt(g.summary, i) === me && COSTLY.includes(labelAt(g.summary, i))) costly++
+    for (const m of gameMoves(g)) if (COSTLY.includes(m.label)) costly++
   }
   const { mean, sd } = stats(acc)
   return { label, games: games.length, accuracy: mean, accuracySd: sd, costlyPerGame: costly / games.length, score: score / games.length, gameIds: games.map((g) => g.facts.id) }
@@ -327,25 +328,46 @@ type MyMove = {
   winBefore: number | null
 }
 
-function* myMoves(games: ReviewedGame[]): Generator<MyMove> {
-  for (const g of games) {
-    const s = g.summary
-    const me = colorOf(g)
-    const base = g.facts.clock?.base ?? null
-    for (let i = 0; i < s.labels.length; i++) {
-      if (colorAt(s, i) !== me) continue
-      // Time left when the move was started: the player's previous reading, or the starting time.
-      const before = i >= 2 ? s.clock[i - 2] : base
-      yield {
-        moveNo: moveNumberAt(s, i),
-        label: labelAt(s, i),
-        piece: pieceAt(s, i),
-        accuracy: s.moveAccuracy[i],
-        clockShare: before !== null && base ? before / base : null,
-        winBefore: s.winPercent ? moverWinPercentBefore(s, i) : null,
-      }
-    }
+// Each game's moves, built once per summary rather than once per filter and
+// stat: there are hundreds of thousands of them, and every filter and section
+// reads the same summaries.
+const movesOf = new WeakMap<GameSummary, { me: Color; moves: MyMove[] }>()
+
+const movesOfGames = new WeakMap<ReviewedGame[], MyMove[]>()
+
+/** The player's moves across `games`, one list per games array, which the stats on one filter share. */
+function myMoves(games: ReviewedGame[]): MyMove[] {
+  let all = movesOfGames.get(games)
+  if (!all) {
+    all = []
+    for (const g of games) for (const m of gameMoves(g)) all.push(m)
+    movesOfGames.set(games, all)
   }
+  return all
+}
+
+function gameMoves(g: ReviewedGame): MyMove[] {
+  const s = g.summary
+  const me = colorOf(g)
+  const known = movesOf.get(s)
+  if (known && known.me === me) return known.moves
+  const base = g.facts.clock?.base ?? null
+  const moves: MyMove[] = []
+  for (let i = 0; i < s.labels.length; i++) {
+    if (colorAt(s, i) !== me) continue
+    // Time left when the move was started: the player's previous reading, or the starting time.
+    const before = i >= 2 ? s.clock[i - 2] : base
+    moves.push({
+      moveNo: moveNumberAt(s, i),
+      label: labelAt(s, i),
+      piece: pieceAt(s, i),
+      accuracy: s.moveAccuracy[i],
+      clockShare: before !== null && base ? before / base : null,
+      winBefore: s.winPercent ? moverWinPercentBefore(s, i) : null,
+    })
+  }
+  movesOf.set(s, { me, moves })
+  return moves
 }
 
 function meanOf(moves: Iterable<MyMove>, keep: (m: MyMove) => boolean): { mean: number | null; sd: number | null; n: number } {

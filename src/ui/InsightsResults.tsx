@@ -1,5 +1,7 @@
 import type { ReviewedGame } from '../insights/engineStats'
 import type { GameFacts } from '../insights/facts'
+import { endgameResults, highlights } from '../insights/highlights'
+import { shortDate } from './gameText'
 import { RATING_GAP_BUCKETS } from '../insights/stats'
 import type { Drill } from './GamesDrawer'
 import { PerfRows } from './PerfRows'
@@ -41,6 +43,19 @@ export function InsightsResults({ games, reviewed, onDrill }: Props) {
       <div className="insights-col wide">
         <h2>Converting and defending</h2>
         <ConvertDefend reviewed={reviewed} facts={games} onDrill={onDrill} />
+      </div>
+      <div className="insights-col">
+        <h2>Highlights</h2>
+        <Highlights games={games} />
+      </div>
+      <div className="insights-col">
+        {/* Better means 60% or more winning chances where the endgame began, worse 40% or less: our cut-offs. */}
+        <h2>Endgames, by where you stood when they began</h2>
+        {reviewed.length === 0 ? (
+          <p className="dim">This needs reviewed games; none in this filter yet.</p>
+        ) : (
+          <EndgameRows reviewed={reviewed} onDrill={onDrill} />
+        )}
       </div>
       <div className="insights-col">
         <h2>How your games end</h2>
@@ -136,5 +151,59 @@ export function InsightsResults({ games, reviewed, onDrill }: Props) {
         />
       </div>
     </div>
+  )
+}
+
+function Highlights({ games }: { games: GameFacts[] }) {
+  const h = highlights(games)
+  const rating = (n: number | null) => (n === null ? '–' : n.toLocaleString())
+  return (
+    <dl className="highlights num">
+      {h.highest && (
+        <div>
+          <dt>Highest rating</dt>
+          <dd>
+            {h.highest.rating.toLocaleString()} <span className="dim">{shortDate(h.highest.time, true)}</span>
+          </dd>
+        </div>
+      )}
+      {h.bestWin && (
+        <div>
+          <dt>Best win</dt>
+          <dd>
+            {h.bestWin.opponent} <span className="dim">{h.bestWin.rating.toLocaleString()}</span>
+          </dd>
+        </div>
+      )}
+      <div>
+        <dt>Longest winning streak</dt>
+        <dd>{h.bestStreak.toLocaleString()}</dd>
+      </div>
+      <div>
+        <dt>Average opponent</dt>
+        <dd>{rating(h.opponents.all)}</dd>
+      </div>
+      <div>
+        <dt>In your wins, draws, losses</dt>
+        <dd>
+          {rating(h.opponents.won)}, {rating(h.opponents.drawn)}, {rating(h.opponents.lost)}
+        </dd>
+      </div>
+    </dl>
+  )
+}
+
+function EndgameRows({ reviewed, onDrill }: { reviewed: ReviewedGame[]; onDrill: (d: Drill) => void }) {
+  const rows = endgameResults(reviewed)
+  return (
+    <PerfRows
+      onDrill={onDrill}
+      drillTitle={(g) => `Endgames from a ${g.label.toLowerCase()} position`}
+      groups={[
+        { key: 'better', label: 'Better', facts: rows.better.games },
+        { key: 'equal', label: 'Equal', facts: rows.equal.games },
+        { key: 'worse', label: 'Worse', facts: rows.worse.games },
+      ]}
+    />
   )
 }

@@ -122,7 +122,6 @@ export function EngineInsights({ games, totalGames, history, unreviewed, batch, 
         <span className="num">{totalGames.toLocaleString()}</span> in this filter. Your average accuracy in them is <span className="num">{mean.toFixed(1)}</span>, marked by
         the tick on each bar; bold accuracies differ from it by more than chance would explain.
       </p>
-      {control}
 
       <PlayingLevelSection levels={stats.level} onPick={(l) => drill(`${cap(l.timeClass)}, reviewed games`, l.gameIds)} />
 
@@ -185,9 +184,9 @@ export function EngineInsights({ games, totalGames, history, unreviewed, batch, 
 
           <h2>Against stronger and weaker opponents</h2>
           <GroupRows groups={stats.byGap} mean={mean} onPick={(g) => drill(`Opponents ${g.label}, reviewed games`, g.gameIds)} />
-
         </div>
       </div>
+      {control}
     </div>
   )
 }

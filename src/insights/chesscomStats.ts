@@ -67,7 +67,9 @@ export function gameShapes(games: ReviewedGame[]): ShapeRow[] {
   const by = new Map<Shape, ReviewedGame[]>()
   for (const g of games) {
     const s = shapeOf(g)
-    by.set(s, [...(by.get(s) ?? []), g])
+    const list = by.get(s)
+    if (list) list.push(g)
+    else by.set(s, [g])
   }
   return (Object.keys(SHAPE_TEXT) as Shape[]).flatMap((shape) => {
     const list = by.get(shape) ?? []
@@ -106,7 +108,9 @@ export function castlingByPhase(games: ReviewedGame[]): { rows: CastleRow[]; use
       const [mid, end] = s.phases!
       when = end !== null && index >= end ? 'endgame' : mid !== null && index >= mid ? 'middlegame' : 'opening'
     }
-    by.set(when, [...(by.get(when) ?? []), g])
+    const list = by.get(when)
+    if (list) list.push(g)
+    else by.set(when, [g])
   }
   const rows = (['opening', 'middlegame', 'endgame', 'never'] as CastleWhen[]).flatMap((when) => {
     const list = by.get(when) ?? []
@@ -138,7 +142,12 @@ export type SkillRow = { timeClass: string; games: number; phases: PhaseSkill[] 
  */
 export function phaseSkills(games: ReviewedGame[], { recent = 100 }: { recent?: number } = {}): SkillRow[] {
   const byClass = new Map<string, ReviewedGame[]>()
-  for (const g of games) if (hasPhases(g.summary)) byClass.set(g.facts.timeClass, [...(byClass.get(g.facts.timeClass) ?? []), g])
+  for (const g of games) {
+    if (!hasPhases(g.summary)) continue
+    const list = byClass.get(g.facts.timeClass)
+    if (list) list.push(g)
+    else byClass.set(g.facts.timeClass, [g])
+  }
   return [...byClass.entries()]
     .sort((a, b) => b[1].length - a[1].length)
     .map(([timeClass, list]) => {
@@ -224,6 +233,8 @@ export function tacticsBothWays(games: ReviewedGame[]): { rows: TacticRow[]; pin
     if (pins) pinGames++
     for (let i = 0; i < s.labels.length; i++) {
       const f = s.tactics[i]
+      // Most plies have no flags; skip them before building anything.
+      if (!f) continue
       const at = { gameId: s.gameId, index: i }
       const mine = colorAt(s, i) === me
       if (f & TACTIC.hung) (mine ? hung.mine : hung.theirs).push(at)

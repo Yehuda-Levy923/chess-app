@@ -2,6 +2,7 @@ import type { GameFacts } from '../insights/facts'
 import { clockTargets } from '../insights/clockTargets'
 import { clockUse } from '../insights/stats'
 import { BarChart } from './charts'
+import { derived } from './derived'
 import type { Drill } from './GamesDrawer'
 import { PerfRows } from './PerfRows'
 import { clockAdvice, secs } from './technique'
@@ -23,14 +24,15 @@ const LOWEST = [
 
 /** How low your clock got and what that did to your results. */
 export function InsightsClock({ games, timeClass, onDrill }: Props) {
-  const timed = games.filter((g) => g.clock && g.clock.base > 0 && g.clock.lowest !== null)
+  const { timed, c, targets } = derived(games, `clock:${timeClass}`, () => {
+    const timed = games.filter((g) => g.clock && g.clock.base > 0 && g.clock.lowest !== null)
+    return { timed, c: clockUse(timed), targets: clockTargets(timed).find((t) => t.timeClass === timeClass) ?? null }
+  })
   if (timed.length === 0) return <p className="dim">These games have no clock data.</p>
 
-  const c = clockUse(timed)
   const flagged = timed.filter((g) => g.outcome === 'lost' && g.how === 'timeout')
   const flaggedThem = timed.filter((g) => g.outcome === 'won' && g.how === 'timeout')
   const cap = timeClass[0].toUpperCase() + timeClass.slice(1)
-  const targets = clockTargets(timed).find((t) => t.timeClass === timeClass) ?? null
   const advice = targets ? clockAdvice(targets) : null
 
   return (

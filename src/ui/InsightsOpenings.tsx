@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { GameFacts, Side } from '../insights/facts'
+import { openingFigures } from '../insights/highlights'
 import type { GameSummary } from '../review/summary'
 import { derived } from './derived'
 import type { Drill } from './GamesDrawer'
@@ -49,6 +50,16 @@ export function InsightsOpenings({ games, filterSide, onDrill, focus = null, sum
   // chess.com's opening Mastery: how long you stay in known theory, in full moves.
   const bookMoves = (list: { bookPlies: number }[]) => (list.length ? list.reduce((s, g) => s + g.bookPlies, 0) / list.length / 2 : null)
   const bookAll = bookMoves(mine)
+  // From the engine reviews: what the opening costs you before the middlegame begins.
+  // Kept with the filtered games, which the screen rebuilds whenever the summaries change.
+  const figures = derived(mine, 'figures', () =>
+    openingFigures(
+      mine.flatMap((f) => {
+        const summary = summaries?.get(f.id)
+        return summary ? [{ facts: f, summary }] : []
+      }),
+    ),
+  )
   const selectedRow = selected ? rows.find((x) => x.family === selected) : undefined
   const bookSelected = selectedRow ? bookMoves(selectedRow.facts) : null
 
@@ -83,6 +94,23 @@ export function InsightsOpenings({ games, filterSide, onDrill, focus = null, sum
             />
           </div>
         </div>
+
+        {figures && (
+          <dl className="highlights num opening-figures">
+            <div>
+              <dt>Mistakes per game in the opening</dt>
+              <dd>{figures.mistakes.toFixed(1)}</dd>
+            </div>
+            <div>
+              <dt>Opening accuracy</dt>
+              <dd>{figures.accuracy === null ? '–' : `${figures.accuracy.toFixed(1)}%`}</dd>
+            </div>
+            <div>
+              <dt>Reviewed games</dt>
+              <dd>{figures.games.toLocaleString()}</dd>
+            </div>
+          </dl>
+        )}
 
         <ol className="opening-rows">
           {rows.map((r) => {

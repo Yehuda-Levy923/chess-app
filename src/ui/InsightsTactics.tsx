@@ -16,7 +16,7 @@ const PIECE_NAME: Record<string, string> = { p: 'Pawn', n: 'Knight', b: 'Bishop'
 
 /** chess.com's Tactics section, from both sides of the board, and every brilliant move. */
 export function InsightsTactics({ games, onDrill }: Props) {
-  const stats = derived(games, 'tactics-tab', () => ({ t: tacticsBothWays(games), brilliant: brilliantMoves(games) }))
+  const stats = derived(games, 'tactics-tab', () => ({ t: derived(games, 'tactics', () => tacticsBothWays(games)), brilliant: brilliantMoves(games) }))
   const [piece, setPiece] = useState('all')
   const [timeClass, setTimeClass] = useState('all')
   if (games.length === 0) return <p className="dim">These come from reviewed games, and none in this filter are reviewed.</p>

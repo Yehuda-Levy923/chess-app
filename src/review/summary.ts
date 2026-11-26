@@ -79,8 +79,10 @@ const LABEL_CODES = 'BGbegkimMx'
 const BAD: Label[] = ['inaccuracy', 'mistake', 'miss', 'blunder']
 const GOOD_ENOUGH: Label[] = ['brilliant', 'great', 'best', 'excellent']
 
+const LABEL_OF_CODE: Record<string, Label> = Object.fromEntries([...LABEL_CODES].map((code, i) => [code, LABELS[i]]))
+
 export function labelAt(s: GameSummary, i: number): Label {
-  return LABELS[LABEL_CODES.indexOf(s.labels[i])]
+  return LABEL_OF_CODE[s.labels[i]]
 }
 
 export function colorAt(s: GameSummary, i: number): Color {

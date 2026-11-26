@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChessComError, type ChessComGame } from '../chesscom/api'
 import { factsOf, withPreGameRatings, type GameFacts } from '../insights/facts'
-import { loadHistory } from '../insights/history'
+import { loadCachedHistory, loadHistory, readFacts, saveFacts } from '../insights/history'
 import { getBook } from '../openings'
+import type { Book } from '../openings/book'
 import { allSummaries } from '../review/cache'
 import type { GameSummary } from '../review/summary'
 
@@ -40,6 +41,19 @@ const empty: History = {
 
 const HistoryContext = createContext<History>(empty)
 
+/**
+ * Saved facts are only trusted from the build that made them. A production
+ * build's bundle URL carries a hash of its code, so any change to how facts are
+ * worked out (or to the opening book) starts a fresh set. The dev server's URLs
+ * don't change with the code, so there facts aren't saved at all.
+ */
+const FACTS_BUILD = import.meta.env.DEV ? null : import.meta.url
+
+/** Same games in the same order: a refresh that found nothing new. */
+function sameGames(a: ChessComGame[], b: ChessComGame[]): boolean {
+  return a.length === b.length && a.every((g, i) => g.uuid === b[i].uuid)
+}
+
 export const useHistory = () => useContext(HistoryContext)
 
 export function HistoryProvider({ username, children }: { username: string; children: ReactNode }) {
@@ -66,24 +80,64 @@ export function HistoryProvider({ username, children }: { username: string; chil
     setProgress(null)
     if (!username) return
     const abort = new AbortController()
-    loadHistory(username, (d, t) => setProgress([d, t]), abort.signal)
-      .then((g) => !abort.signal.aborted && setGames(g))
+    // Draw from the cached months at once, then swap in chess.com's answer if it
+    // adds anything. With a cached copy on screen a failed refresh keeps it.
+    let fromCache = false
+    let refreshed = false
+    loadCachedHistory(username).then((g) => {
+      if (abort.signal.aborted || refreshed || !g?.length) return
+      fromCache = true
+      setGames(g)
+    })
+    loadHistory(username, (d, t) => !fromCache && setProgress([d, t]), abort.signal)
+      .then((g) => {
+        if (abort.signal.aborted) return
+        refreshed = true
+        setGames((old) => (old && sameGames(old, g) ? old : g))
+      })
       .catch((e) => {
         if (abort.signal.aborted) return
-        setError(e instanceof ChessComError ? e.message : String(e))
+        if (fromCache) console.error(e)
+        else setError(e instanceof ChessComError ? e.message : String(e))
       })
     return () => abort.abort()
   }, [username])
 
-  // Reducing ten thousand PGNs takes about a second; yield first so the loading state paints.
+  // Facts already worked out, by game id, for this player: a refresh that adds
+  // a few games reduces only those.
+  const known = useRef<{ username: string; facts: Map<string, GameFacts> } | null>(null)
+
+  // Reducing ten thousand PGNs takes about a second, so facts are kept per
+  // build (see readFacts); yield first so the loading state paints.
   useEffect(() => {
     if (!games) return
-    const t = setTimeout(() => {
-      const book = getBook()
-      setFacts(withPreGameRatings(games.map((g) => factsOf(g, username, book))))
+    let live = true
+    const t = setTimeout(async () => {
+      if (known.current?.username !== username) {
+        const saved = FACTS_BUILD ? await readFacts(username, FACTS_BUILD).catch(() => new Map<string, GameFacts>()) : new Map<string, GameFacts>()
+        if (!live) return
+        known.current = { username, facts: saved }
+      }
+      const memo = known.current.facts
+      let book: Book | null = null
+      const added: GameFacts[] = []
+      const all = games.map((g) => {
+        let f = memo.get(g.uuid)
+        if (!f) {
+          f = factsOf(g, username, (book ??= getBook()))
+          memo.set(g.uuid, f)
+          added.push(f)
+        }
+        return f
+      })
+      setFacts(withPreGameRatings(all))
       void refreshSummaries()
+      if (FACTS_BUILD && added.length) void saveFacts(username, FACTS_BUILD, all, added)
     }, 30)
-    return () => clearTimeout(t)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
   }, [games, username, refreshSummaries])
 
   const value = useMemo<History>(

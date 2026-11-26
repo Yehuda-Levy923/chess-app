@@ -4,7 +4,7 @@ import { buildBook } from '../openings/book'
 import { buildReview, movesFromPgn, terminalScore } from '../review/buildReview'
 import type { PositionAnalysis, Score } from '../review/types'
 import { summarize } from '../review/summary'
-import { accuracyByClock, accuracyByMove, accuracyByOpening, accuracyByRatingGap, moveQuality, playingLevel, tactics, tilt, type ReviewedGame } from './engineStats'
+import { accuracyByClock, accuracyByMove, accuracyByOpening, accuracyByPiece, accuracyByRatingGap, moveQuality, playingLevel, tactics, tilt, type ReviewedGame } from './engineStats'
 import { estimateRating } from '../review/gameRating'
 import { clockTargets } from './clockTargets'
 import { conversion } from './conversion'
@@ -214,6 +214,17 @@ describe('engine stats', () => {
     expect(q.get('blunder')).toBeCloseTo(1 / 3)
     const byMove = accuracyByMove([as('black')])
     expect(byMove[0].moves).toBe(3)
+  })
+
+  it('keeps each side its own moves when one summary is read from both sides', () => {
+    // Moves are cached per summary; reading White's first must not hand Black White's moves.
+    expect(accuracyByMove([as('white')])[0].moves).toBe(4)
+    expect(accuracyByMove([as('black')])[0].moves).toBe(3)
+    const pieces = accuracyByPiece([as('white')])
+    // Book moves are left out: Bc4, Qh5, Qxf7#.
+    expect(pieces.b.moves + pieces.q.moves + pieces.p.moves).toBe(3)
+    expect(pieces.q.moves).toBe(2)
+    expect(accuracyByPiece([as('black')]).q.moves).toBe(0)
   })
 
   it('keeps the summary in step with the review it came from', () => {
