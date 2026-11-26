@@ -2,12 +2,16 @@ import { Chess, type Square } from 'chess.js'
 import { useEffect, useRef, useState } from 'react'
 import { moveLabel, type Line } from './boardLine'
 import { pieceSetById, useAppearance } from './appearance'
+import { scrollToCurrent } from './MoveList'
+import { San } from './notation'
 
 /** The moves of a line in numbered pairs, with the one on the board marked. Uses the review's move-list styles. */
 export function LineMoves({ line, onPly }: { line: Line; onPly: (ply: number) => void }) {
   const ref = useRef<HTMLOListElement>(null)
   useEffect(() => {
-    ref.current?.querySelector('.current')?.scrollIntoView({ block: 'nearest' })
+    // Measured on the next frame, when layout is already done, rather than forcing it mid-update.
+    const frame = requestAnimationFrame(() => scrollToCurrent(ref.current))
+    return () => cancelAnimationFrame(frame)
   }, [line.ply])
 
   const rows: { no: number; w?: number; b?: number }[] = []
@@ -22,7 +26,9 @@ export function LineMoves({ line, onPly }: { line: Line; onPly: (ply: number) =>
       <span />
     ) : (
       <button className={`move ${i + 1 === line.ply ? 'current' : ''}`} onClick={() => onPly(i + 1)}>
-        <span className="move-san">{line.moves[i].san}</span>
+        <span className="move-san">
+          <San san={line.moves[i].san} />
+        </span>
       </button>
     )
 
