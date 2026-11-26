@@ -1,6 +1,8 @@
+import { memo, useMemo } from 'react'
 import { formatScore } from '../review/format'
 import { winPercent } from '../review/accuracy'
-import { LIVE_LINES, pvToSan, type Live } from './liveAnalysis'
+import { LIVE_DEPTH, LIVE_LINES, pvToSan, type Live } from './liveAnalysis'
+import { San } from './notation'
 import './EngineLines.css'
 
 type Props = {
@@ -11,7 +13,9 @@ type Props = {
   onPlayLine: (uciMoves: string[]) => void
 }
 
-export function EngineLines({ live, enabled, onToggle, onPlayLine }: Props) {
+// Memoised, and the lines are turned into notation once per engine update rather than on every render.
+export const EngineLines = memo(function EngineLines({ live, enabled, onToggle, onPlayLine }: Props) {
+  const sans = useMemo(() => (live ? live.lines.map((line) => pvToSan(live.fen, line.pv)) : []), [live])
   const status = !enabled
     ? 'Off'
     : live?.over
@@ -21,7 +25,9 @@ export function EngineLines({ live, enabled, onToggle, onPlayLine }: Props) {
       : live?.error
         ? 'Engine stopped'
         : live?.depth
-          ? `Depth ${live.depth}`
+          ? live.done
+            ? `Depth ${live.depth}`
+            : `Depth ${live.depth}, searching ${live.searching ?? 0} of ${LIVE_DEPTH}`
           : 'Starting'
 
   return (
@@ -33,13 +39,19 @@ export function EngineLines({ live, enabled, onToggle, onPlayLine }: Props) {
           Stockfish
         </label>
         <span className="engine-status num">{status}</span>
+        {/* How far the running search has got; it empties once the search is done. */}
+        {enabled && live && !live.over && !live.done && (
+          <span className="engine-progress" aria-hidden>
+            <span style={{ width: `${((live.searching ?? 0) / LIVE_DEPTH) * 100}%` }} />
+          </span>
+        )}
       </header>
       {enabled && !live?.over && (
         <ol className="engine-lines">
           {Array.from({ length: LIVE_LINES }, (_, i) => {
             const line = live?.lines[i]
             if (!line) return <li key={i} className="engine-line pending" aria-hidden />
-            const moves = pvToSan(live!.fen, line.pv)
+            const moves = sans[i]
             const ahead = winPercent(line.score) >= 50 ? 'white' : 'black'
             return (
               <li key={i} className="engine-line">
@@ -52,7 +64,7 @@ export function EngineLines({ live, enabled, onToggle, onPlayLine }: Props) {
                       onClick={() => onPlayLine(moves.slice(0, j + 1).map((x) => x.uci))}
                       title="Play this line to here"
                     >
-                      {m.label}
+                      <San san={m.label} />
                     </button>
                   ))}
                 </span>
@@ -63,4 +75,4 @@ export function EngineLines({ live, enabled, onToggle, onPlayLine }: Props) {
       )}
     </section>
   )
-}
+})
