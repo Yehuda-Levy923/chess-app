@@ -147,7 +147,7 @@ export function OpeningTree({ games, side, path, onPath, onDrill, summaries }: P
             ))}
           </ol>
         </div>
-        <p className="tree-help dim">Drag a piece to follow a line. → follows your most played move, ← goes back.</p>
+        <p className="tree-help dim">Drag a piece to follow a line.</p>
       </div>
 
       <div className="tree-table">

@@ -52,10 +52,6 @@
   font-size: 13px;
 }
 
-.puzzle-keys {
-  color: var(--ink-3);
-}
-
 .puzzle-panel {
   display: flex;
   flex-direction: column;

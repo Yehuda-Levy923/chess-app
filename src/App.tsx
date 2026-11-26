@@ -16,6 +16,7 @@ import { PlayScreen } from './ui/PlayScreen'
 import { PracticeScreen, type PracticeFocus } from './ui/PracticeScreen'
 import { ReviewScreen } from './ui/ReviewScreen'
 import { Sidebar, type View } from './ui/Sidebar'
+import { ShortcutSheet, type Shortcut } from './ui/ShortcutSheet'
 import { setSoundEnabled } from './ui/sound'
 
 // Per-viewer conveniences only; the app works without them.
@@ -118,6 +119,8 @@ function Shell({ username, depth, onUsername, onSettings }: ShellProps) {
   // A finished game sent to the analysis board, or a position sent from it to play.
   const [analysisSeed, setAnalysisSeed] = useState<{ pgn: string; key: number } | null>(null)
   const [playSeed, setPlaySeed] = useState<{ fen: string; key: number } | null>(null)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const closeShortcuts = useCallback(() => setShortcutsOpen(false), [])
 
   const setView = useCallback((v: View) => {
     setViewState(v)
@@ -150,6 +153,11 @@ function Shell({ username, depth, onUsername, onSettings }: ShellProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (game || notForBoard(e) || document.querySelector('.sheet')) return
+      if (e.key === '?') {
+        e.preventDefault()
+        setShortcutsOpen(true)
+        return
+      }
       const i = Number(e.key) - 1
       if (!(i >= 0 && i < VIEWS.length)) return
       e.preventDefault()
@@ -179,6 +187,7 @@ function Shell({ username, depth, onUsername, onSettings }: ShellProps) {
           <ReviewScreen game={game} local={local} username={username} depth={depth} startPly={startPly} onBack={() => setGame(null)} />
         </PageBoundary>
       )}
+      {shortcutsOpen && !game && <ShortcutSheet groups={APP_SHORTCUTS} onClose={closeShortcuts} />}
       <div className="shell" hidden={!!game}>
         <Sidebar view={view} onView={setView} username={username} rating={username ? rating : null} onSettings={onSettings} />
         <div className="shell-main">
@@ -216,3 +225,51 @@ function Shell({ username, depth, onUsername, onSettings }: ShellProps) {
     </>
   )
 }
+
+// Every page's keys on one sheet; a review opens its own list with "?".
+const APP_SHORTCUTS: [string, Shortcut[]][] = [
+  [
+    'Pages',
+    [
+      [['1', '2', '3'], 'Home, Games, Practice'],
+      [['4', '5', '6'], 'Insights, Play, Analysis'],
+      [['?'], 'Show or hide this list'],
+    ],
+  ],
+  [
+    'Any board',
+    [
+      [['←', '→'], 'Back or forward a move'],
+      [['Home', 'End'], 'Start or end of the game'],
+    ],
+  ],
+  [
+    'Games',
+    [
+      [['/'], 'Search by opponent or opening'],
+      [['↑', '↓'], 'Previous or next game'],
+      [['Enter'], 'Open the review'],
+    ],
+  ],
+  [
+    'Insights',
+    [
+      [['[', ']'], 'Previous or next section'],
+    ],
+  ],
+  [
+    'Opening tree',
+    [
+      [['→'], 'Follow your most played move'],
+      [['←'], 'Back a move'],
+    ],
+  ],
+  [
+    'Practice',
+    [
+      [['H'], 'Hint: mark the piece to move'],
+      [['S'], 'Show the answer'],
+      [['Space'], 'Next position, once solved'],
+    ],
+  ],
+]

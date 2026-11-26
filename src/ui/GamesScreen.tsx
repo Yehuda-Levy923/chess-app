@@ -123,7 +123,9 @@ export function GamesScreen({ username, onOpen }: Props) {
           ref={searchRef}
           className="search-text"
           type="search"
-          placeholder="Opponent or opening  ( / )"
+          placeholder="Opponent or opening"
+          title="Search (/)"
+          aria-keyshortcuts="/"
           value={filters.text}
           onChange={(e) => setFilter({ text: e.target.value })}
           spellCheck={false}
@@ -216,8 +218,8 @@ export function GamesScreen({ username, onOpen }: Props) {
                   {moveCount(preview) ? `, ${moveCount(preview)} moves` : ''}
                 </p>
                 {openingName(preview) && <p className="dim">{openingName(preview)}</p>}
-                <button className="btn btn-primary preview-open" onClick={() => onOpen(preview)}>
-                  {summaryById.has(preview.uuid) ? 'Open review' : 'Review this game'} <kbd>Enter</kbd>
+                <button className="btn btn-primary preview-open" onClick={() => onOpen(preview)} title="Enter" aria-keyshortcuts="Enter">
+                  {summaryById.has(preview.uuid) ? 'Open review' : 'Review this game'}
                 </button>
               </div>
             </>

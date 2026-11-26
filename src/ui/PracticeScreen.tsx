@@ -277,7 +277,6 @@ function PuzzleView({ puzzle, game, me, rootRef, session, position, onResult, on
         />
         <p className="puzzle-where dim num">
           {atPuzzle ? 'The position' : view < puzzle.index ? `${puzzle.index - view} ${puzzle.index - view === 1 ? 'move' : 'moves'} before` : `${view - puzzle.index} ${view - puzzle.index === 1 ? 'move' : 'moves'} after`}
-          <span className="puzzle-keys">← → to step through the game</span>
         </p>
       </div>
 
@@ -325,16 +324,16 @@ function PuzzleView({ puzzle, game, me, rootRef, session, position, onResult, on
 
         <div className="puzzle-actions">
           {done ? (
-            <button className="btn btn-primary puzzle-next" onClick={onNext}>
-              Next position <kbd>Space</kbd>
+            <button className="btn btn-primary puzzle-next" onClick={onNext} title="Space or Enter" aria-keyshortcuts="Space Enter">
+              Next position
             </button>
           ) : (
             <>
-              <button className="btn" onClick={() => setHinted(true)} disabled={hinted}>
-                Hint <kbd>H</kbd>
+              <button className="btn" onClick={() => setHinted(true)} disabled={hinted} title="H" aria-keyshortcuts="H">
+                Hint
               </button>
-              <button className="btn" onClick={reveal}>
-                Show answer <kbd>S</kbd>
+              <button className="btn" onClick={reveal} title="S" aria-keyshortcuts="S">
+                Show answer
               </button>
               <button className="btn btn-quiet" onClick={onNext}>
                 Skip
