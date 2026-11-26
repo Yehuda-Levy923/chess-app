@@ -1,0 +1,93 @@
+/* Both players' figures side by side, divided by a hairline. */
+
+.clock {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--rule);
+}
+
+.clock-half {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 12px 18px 12px;
+}
+
+.clock-half + .clock-half {
+  border-left: 1px solid var(--rule);
+}
+
+.clock-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+.clock-info {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  margin-top: 4px;
+}
+
+.clock-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.clock-time {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  font-stretch: 80%;
+  line-height: 1.1;
+  color: var(--ink-3);
+}
+
+.clock-half.running .clock-time {
+  color: var(--ink);
+}
+
+.clock-time.low {
+  color: var(--tone-blunder) !important;
+}
+
+.clock-spent {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+/* Share of the starting time left: a thin exact bar, no ornament. */
+.clock-left {
+  display: block;
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 1px;
+  background: var(--rule);
+  overflow: hidden;
+}
+
+.clock-left span {
+  display: block;
+  height: 100%;
+  background: var(--ink-3);
+  transition: width 120ms ease-out;
+}
+
+.clock-half.running .clock-left span {
+  background: var(--ink);
+}
+
+@media (max-width: 520px) {
+  .clock-half {
+    padding: 10px 12px;
+  }
+}

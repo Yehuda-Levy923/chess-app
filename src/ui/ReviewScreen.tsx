@@ -17,7 +17,9 @@ import { EvalBar } from './EvalBar'
 import { EngineLines } from './EngineLines'
 import { EvalGraph } from './EvalGraph'
 import { GameBoard } from './GameBoard'
-import { captures, checkedKing, clocksFromPgn, formatClock } from './gameInfo'
+import { captures, checkedKing, clocksFromPgn, parseTimeControl } from './gameInfo'
+import { ChessClock } from './ChessClock'
+import { San } from './notation'
 import { IconBack, IconBoard, IconPlay, IconExternal, IconFirst, IconFlip, IconKeyNext, IconKeyPrev, IconLast, IconNext, IconPrev, IconRetry } from './icons'
 import { KEY_LABELS, LABEL_TEXT, toneOf } from './labels'
 import { useHistory } from './history'
@@ -26,6 +28,7 @@ import { MoveList } from './MoveList'
 import type { LocalGame } from './localGame'
 import { playCue, playMove as soundMove } from './sound'
 import { judge, RetryPanel, type Attempt } from './RetryPanel'
+import { ShortcutSheet, type Shortcut } from './ShortcutSheet'
 import { useDeepen } from './useDeepen'
 import { sparksFrom } from './fire'
 import './ReviewScreen.css'
@@ -46,6 +49,7 @@ const RETRY_LABELS = ['mistake', 'miss', 'blunder']
 /** A free move is only graded once the position before it was searched at least this deep. */
 const MIN_JUDGE_DEPTH = 12
 const BEST_ARROW = 'rgb(42 120 214 / 0.85)'
+const NEXT_ARROW = 'rgb(227 174 72 / 0.8)'
 
 function playMove(fen: string, from: string, to: string): { fen: string; san: string } | null {
   try {
@@ -73,10 +77,28 @@ function playUci(fen: string, uci: string): FreeMove | null {
   }
 }
 
-/** "15.Bg5" or "15...Bg5" for a move played from `fenBefore`. */
-function numbered(fenBefore: string, san: string): string {
+/** "15." or "15..." for a move played from `fenBefore`. */
+function numberOf(fenBefore: string): string {
   const [, turn, , , , full] = fenBefore.split(' ')
-  return `${full}${turn === 'w' ? '.' : '...'}${san}`
+  return `${full}${turn === 'w' ? '.' : '...'}`
+}
+
+// One game's place is enough: the one you were last reviewing.
+function savedPly(uuid: string): number | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem('reviewPly') ?? 'null') as { uuid: string; ply: number } | null
+    return saved?.uuid === uuid ? saved.ply : null
+  } catch {
+    return null
+  }
+}
+
+function writePly(uuid: string, ply: number) {
+  try {
+    localStorage.setItem('reviewPly', JSON.stringify({ uuid, ply }))
+  } catch {
+    // ignore
+  }
 }
 
 function readFlag(key: string, fallback: boolean): boolean {
@@ -110,6 +132,7 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
   // Guided review: which key moment, and whether we're looking at the position before it or the move itself.
   const [guide, setGuide] = useState<{ step: number; phase: 'before' | 'after' } | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const closeShortcuts = useCallback(() => setShortcutsOpen(false), [])
   const [engineOn, setEngineOn] = useState(() => readFlag('engine', true))
   // Live results by FEN, kept for the whole screen so revisited positions show at once.
   const memo = useMemo(() => new Map<string, Live>(), [])
@@ -123,7 +146,8 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
         : (await reviewGame(game, depth, getEngine(), onProgress, abort.signal)).review
       if (abort.signal.aborted) return
       setReview(r)
-      if (startPly !== null) setPly(Math.max(0, Math.min(r.moves.length, startPly)))
+      const resume = startPly ?? savedPly(game.uuid)
+      if (resume !== null) setPly(Math.max(0, Math.min(r.moves.length, resume)))
     })().catch((e) => {
       if (!abort.signal.aborted) setError(e instanceof Error ? e.message : String(e))
     })
@@ -131,6 +155,11 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
   }, [game, local, depth])
 
   const n = review?.moves.length ?? 0
+
+  // Reopening this game later lands on the move you were looking at.
+  useEffect(() => {
+    if (review) writePly(game.uuid, ply)
+  }, [review, game.uuid, ply])
   const go = useCallback(
     (p: number) => {
       setVariation(null)
@@ -229,7 +258,56 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
     : variation
       ? (varMove?.fenAfter ?? mainFen(variation.basePly))
       : mainFen(ply)
-  const live = useLiveAnalysis(fen, !!review && engineOn && !retry, memo)
+  // A game position shows the review's own analysis at once while the live search deepens past it.
+  const positionOf = useMemo(() => new Map(review ? [[review.moves[0]?.fenBefore ?? START_FEN, 0] as const, ...review.moves.map((m, i) => [m.fenAfter, i + 1] as const)] : []), [review])
+  const stored = useCallback(
+    (f: string): Live | null => {
+      const p = positionOf.get(f)
+      const a = p === undefined ? undefined : review?.analyses?.[p]
+      return a ? { fen: f, depth: a.depth, lines: a.lines, over: null, error: null } : null
+    },
+    [positionOf, review],
+  )
+  const live = useLiveAnalysis(fen, !!review && engineOn && !retry, memo, stored)
+  // Worked out once per game or per position, not on every render: stepping a move should only redraw what moved.
+  const grades = useMemo(() => (review ? phaseGrades(review) : null), [review])
+  const phases = useMemo(() => (review ? phaseStarts(review) : undefined), [review])
+  const estimates = useMemo(
+    () =>
+      review && {
+        // chess.com records the rating after the game; the shift is a few points, well inside the model's error.
+        white: estimateRating(review.accuracy.w, game.timeClass, game.white.rating || null),
+        black: estimateRating(review.accuracy.b, game.timeClass, game.black.rating || null),
+      },
+    [review, game],
+  )
+  // Built once per game: the figures under the dials don't change as you step, and formatting numbers isn't free.
+  const clockInfos = useMemo(() => {
+    if (!review) return null
+    const clockInfo = (side: 'white' | 'black') => {
+      const accuracy = review.accuracy[side === 'white' ? 'w' : 'b']
+      const est = estimates?.[side]
+      return (
+        <>
+          <span className="acc-value num" title="Accuracy">
+            {accuracy.toFixed(1)}
+          </span>
+          {game.accuracies && <span className="acc-theirs num">chess.com {game.accuracies[side].toFixed(1)}</span>}
+          {est && (est.blended ?? est.accuracyOnly) !== null && (
+            <span
+              className="acc-rating"
+              title={est.blended !== null ? `Accuracy alone: ${est.accuracyOnly.toLocaleString()}, range ${est.low.toLocaleString()}–${est.high.toLocaleString()}. Accuracy barely changes with rating, so on its own it only narrows a game down this far.` : undefined}
+            >
+              played like <span className="num">{(est.blended ?? est.accuracyOnly).toLocaleString()}</span>
+            </span>
+          )}
+        </>
+      )
+    }
+    return { white: clockInfo('white'), black: clockInfo('black') }
+  }, [review, estimates, game])
+  const board = useMemo(() => ({ taken: captures(fen), toMove: (new Chess(fen).turn() === 'w' ? 'white' : 'black') as 'white' | 'black', check: checkedKing(fen) }), [fen])
+  const onPlyMain = useCallback((p: number) => !retry && go(p), [retry, go])
   // Deeper live searches of game positions update the review itself.
   const { refreshSummaries } = useHistory()
   const deepened = useDeepen({ game, review, setReview, ply, live: !variation && !retry ? live : null, save: !local, onSaved: refreshSummaries })
@@ -367,6 +445,10 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
   }
   if (varMove && varLabel && varParent?.uci && varParent.uci !== varMove.uci && toneOf(varLabel) !== 'found') {
     arrows.push({ startSquare: varParent.uci.slice(0, 2), endSquare: varParent.uci.slice(2, 4), color: BEST_ARROW })
+  } else if (variation && live?.lines[0]?.pv[0]) {
+    // Exploring a line works like an analysis board: the engine's next move, deepening as it searches.
+    const next = live.lines[0].pv[0]
+    arrows.push({ startSquare: next.slice(0, 2), endSquare: next.slice(2, 4), color: NEXT_ARROW })
   }
 
   const shownMove = retryTarget ? null : variation ? varMove : current
@@ -381,7 +463,14 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
 
   const top = orientation === 'white' ? game.black : game.white
   const bottom = orientation === 'white' ? game.white : game.black
-  const taken = captures(fen)
+  const { taken, toMove } = board
+
+  // What this side's latest move up to here cost them, from the PGN's clock comments.
+  const spentAt = (side: 'white' | 'black') => {
+    let p = ply
+    while (p > 0 && (p % 2 === 1 ? 'white' : 'black') !== side) p--
+    return p > 0 ? (review.moves[p - 1]?.spent ?? null) : null
+  }
 
   // The clock each player had showing at this point of the game.
   const clockAt = (side: 'white' | 'black') => {
@@ -391,7 +480,6 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
     if (p === 0) return null
     return clocks[p - 1] ?? null
   }
-  const toMove = new Chess(fen).turn() === 'w' ? 'white' : 'black'
 
   const nextKey = review.moves.find((m) => m.ply > ply && KEY_LABELS.includes(m.label))
   const prevKey = [...review.moves].reverse().find((m) => m.ply < ply && KEY_LABELS.includes(m.label))
@@ -467,7 +555,6 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
   const playerBar = (p: ChessComPlayer, side: 'white' | 'black') => {
     const mine = side === 'white' ? taken.byWhite : taken.byBlack
     const lead = side === 'white' ? taken.lead : -taken.lead
-    const clock = clockAt(side)
     const color = side === 'white' ? 'b' : 'w'
     return (
       <div className="player">
@@ -484,42 +571,25 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
           ))}
           {lead > 0 && <span className="player-lead num">+{lead}</span>}
         </span>
-        {clock !== null && <span className={`player-clock num ${toMove === side && !retryTarget ? 'running' : ''}`}>{formatClock(clock)}</span>}
       </div>
     )
   }
 
-  const grades = phaseGrades(review)
-
-  const accuracyRow = (side: 'white' | 'black') => {
-    const p = side === 'white' ? game.white : game.black
-    const accuracy = review.accuracy[side === 'white' ? 'w' : 'b']
-    // chess.com records the rating after the game; the shift is a few points, well inside the model's error.
-    const est = estimateRating(accuracy, game.timeClass, p.rating || null)
-    return (
-      <div className={`acc ${side}`}>
-        <span className="acc-name">
-          <span className={`player-swatch ${side}`} aria-hidden />
-          {p.username}
-        </span>
-        <span className="acc-value num">{accuracy.toFixed(1)}</span>
-        {game.accuracies && <span className="acc-theirs num">chess.com {game.accuracies[side].toFixed(1)}</span>}
-        {est && (est.blended ?? est.accuracyOnly) !== null && (
-          <span className="acc-rating">
-            Played like <span className="num">{(est.blended ?? est.accuracyOnly).toLocaleString()}</span>
-          </span>
-        )}
-        {est && est.blended !== null && (
-          <span className="acc-rating-alone num" title="Accuracy barely changes with rating, so on its own it only narrows a game down this far">
-            <span>accuracy alone {est.accuracyOnly.toLocaleString()}</span>
-            <span>
-              range {est.low.toLocaleString()}–{est.high.toLocaleString()}
-            </span>
-          </span>
-        )}
-      </div>
-    )
-  }
+  const control = parseTimeControl(game.timeControl)
+  const atEnd = !variation && !retry && ply === n
+  const face = (side: 'white' | 'black') => ({
+    name: (
+      <>
+        <span className={`player-swatch ${side}`} aria-hidden />
+        <span className="acc-username">{game[side].username}</span>
+        {game[side].rating > 0 && <span className="num acc-elo">{game[side].rating}</span>}
+      </>
+    ),
+    seconds: clockAt(side) ?? control?.base ?? null,
+    spent: spentAt(side),
+    flagged: atEnd && game[side].result === 'timeout',
+    info: clockInfos?.[side],
+  })
 
   return (
     <main className="review">
@@ -534,18 +604,19 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
               arrows={arrows}
               lastMove={lastMove}
               mark={mark}
-              check={checkedKing(fen)}
+              check={board.check}
               allowDragging={retry?.attempt?.state !== 'thinking'}
               onPieceDrop={onDrop}
             />
           </div>
         </div>
         {playerBar(bottom, orientation)}
+        <EvalGraph review={review} ply={ply} onPly={onPlyMain} phases={phases} />
       </div>
 
       <aside className="panel">
         <div className="panel-head">
-          <button className="btn btn-quiet back" onClick={onBack}>
+          <button className="btn btn-quiet back" onClick={onBack} title="Back (G)" aria-keyshortcuts="G">
             <IconBack /> Back
           </button>
           <span className="panel-opening" title={review.opening ?? undefined}>
@@ -561,18 +632,15 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
           </button>
         </div>
 
-        <div className="accuracy">
-          {accuracyRow('white')}
-          <span className="acc-label">
-            Accuracy
-            <span className="acc-depth num" title="The shallowest depth any position in this game reached">
-              depth {review.minDepth || review.depth}+
-            </span>
-          </span>
-          {accuracyRow('black')}
-        </div>
-
-        <EvalGraph review={review} ply={ply} onPly={(p) => !retry && go(p)} phases={phaseStarts(review)} />
+        <ChessClock
+          white={face('white')}
+          black={face('black')}
+          base={control?.base ?? null}
+          toMove={toMove}
+        />
+        <p className="acc-depth num" title="The shallowest depth any position in this game reached">
+          Accuracy at depth {review.minDepth || review.depth}+
+        </p>
 
         <EngineLines
           live={live}
@@ -617,8 +685,8 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
               </thead>
               <tbody>
                 {PHASES.map((ph) => {
-                  const w = grades.w[ph]
-                  const b = grades.b[ph]
+                  const w = grades?.w[ph]
+                  const b = grades?.b[ph]
                   if (!w && !b) return null
                   return (
                     <tr key={ph}>
@@ -674,7 +742,7 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
                     <div className="coach-line">
                       {varLabel ? <Badge label={varLabel} size={26} /> : <span className="badge-pending" aria-hidden />}
                       <p>
-                        <strong>{numbered(varMove.fenBefore, varMove.san)}</strong>{' '}
+                        <strong className="coach-move">{numberOf(varMove.fenBefore)}<San san={varMove.san} /></strong>{' '}
                         {varLabel ? `is ${LABEL_TEXT[varLabel].phrase}` : 'is being analysed'}
                       </p>
                       {varScore && <span className={`coach-eval num ${winPercent(varScore) >= 50 ? 'white' : 'black'}`}>{formatScore(varScore)}</span>}
@@ -695,7 +763,10 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
                     const l = labelOf(i)
                     return (
                       <button key={i} className={`move ${variation.index === i + 1 ? 'current' : ''}`} onClick={() => setVariation({ ...variation, index: i + 1 })}>
-                        <span className="move-san">{i === 0 || m.fenBefore.split(' ')[1] === 'w' ? numbered(m.fenBefore, m.san) : m.san}</span>
+                        <span className="move-san">
+                          {(i === 0 || m.fenBefore.split(' ')[1] === 'w') && numberOf(m.fenBefore)}
+                          <San san={m.san} />
+                        </span>
                         {l && MARKED.includes(l) && <Badge label={l} size={15} />}
                       </button>
                     )
@@ -708,15 +779,16 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
                 </div>
               </section>
             ) : (
-              <section className="coach">
+              <section className="coach" key={ply}>
                 {current ? (
                   <>
                     <div className="coach-line">
                       <Badge label={current.label} size={26} />
                       <p>
-                        <strong>
+                        <strong className="coach-move">
                           {Math.ceil(current.ply / 2)}
-                          {current.color === 'w' ? '.' : '...'} {current.san}
+                          {current.color === 'w' ? '.' : '...'}
+                          <San san={current.san} />
                         </strong>{' '}
                         is {LABEL_TEXT[current.label].phrase}
                       </p>
@@ -752,41 +824,41 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
                   </>
                 ) : (
                   <div className="coach-line">
-                    <p className="dim">Starting position. Arrow keys step through the game, F flips the board.</p>
+                    <p className="dim">Starting position.</p>
                   </div>
                 )}
               </section>
             )}
-            <MoveList moves={review.moves} ply={ply} onPly={(p) => !retry && go(p)} />
+            <MoveList moves={review.moves} ply={ply} onPly={onPlyMain} />
           </>
         )}
 
         <div className="controls">
           <div className="nav">
-            <button className="btn btn-icon" onClick={() => go(0)} disabled={!!retry || ply === 0} aria-label="First move" title="First move (Home)">
+            <button className="btn btn-icon" onClick={() => go(0)} disabled={!!retry || ply === 0} aria-label="First move" title="First move (Home)" aria-keyshortcuts="Home">
               <IconFirst />
             </button>
             <button className="btn btn-icon" onClick={() => prevKey && go(prevKey.ply)} disabled={!!retry || !prevKey} aria-label="Previous key moment" title="Previous key moment">
               <IconKeyPrev />
             </button>
-            <button className="btn nav-step" onClick={() => step(-1)} disabled={!!retry || (!variation && ply === 0)} aria-label="Previous move" title="Previous move (←)">
+            <button className="btn nav-step" onClick={() => step(-1)} disabled={!!retry || (!variation && ply === 0)} aria-label="Previous move" title="Previous move (←)" aria-keyshortcuts="ArrowLeft">
               <IconPrev size={18} />
             </button>
-            <button className="btn nav-step" onClick={() => step(1)} disabled={!!retry || (variation ? variation.index === variation.moves.length : ply === n)} aria-label="Next move" title="Next move (→)">
+            <button className="btn nav-step" onClick={() => step(1)} disabled={!!retry || (variation ? variation.index === variation.moves.length : ply === n)} aria-label="Next move" title="Next move (→)" aria-keyshortcuts="ArrowRight">
               <IconNext size={18} />
             </button>
             <button className="btn btn-icon" onClick={() => nextKey && go(nextKey.ply)} disabled={!!retry || !nextKey} aria-label="Next key moment" title="Next key moment">
               <IconKeyNext />
             </button>
-            <button className="btn btn-icon" onClick={() => go(n)} disabled={!!retry || ply === n} aria-label="Last move" title="Last move (End)">
+            <button className="btn btn-icon" onClick={() => go(n)} disabled={!!retry || ply === n} aria-label="Last move" title="Last move (End)" aria-keyshortcuts="End">
               <IconLast />
             </button>
           </div>
           <div className="controls-row">
-            <button className="btn btn-icon" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))} aria-label="Flip board" title="Flip board (F)">
+            <button className="btn btn-icon" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))} aria-label="Flip board" title="Flip board (F)" aria-keyshortcuts="F">
               <IconFlip />
             </button>
-            <button className="btn guide-start" onClick={() => (guide ? setGuide(null) : guideNext())} disabled={!!retry || moments.length === 0} title="Walk through the key moments (Space)">
+            <button className="btn guide-start" onClick={() => (guide ? setGuide(null) : guideNext())} disabled={!!retry || moments.length === 0} title="Walk through the key moments (Space)" aria-keyshortcuts="Space">
               <IconPlay /> {guide ? 'Stop review' : 'Play review'}
             </button>
             <button
@@ -795,18 +867,20 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
                 setTab('moves')
                 startRetry(0)
               }}
+              title="Retry the mistake on screen with R"
+              aria-keyshortcuts="R"
               disabled={!!retry || targets.length === 0}
             >
               <IconRetry />
               {targets.length ? `Retry my mistakes (${targets.length})` : 'No mistakes to retry'}
             </button>
           </div>
-          <button className="shortcuts-hint" onClick={() => setShortcutsOpen(true)}>
-            Keyboard shortcuts <kbd>?</kbd>
+          <button className="shortcuts-hint" onClick={() => setShortcutsOpen(true)} title="Every shortcut on one sheet (?)" aria-keyshortcuts="?">
+            Keyboard shortcuts
           </button>
         </div>
       </aside>
-      {shortcutsOpen && <Shortcuts onClose={() => setShortcutsOpen(false)} />}
+      {shortcutsOpen && <ShortcutSheet groups={[['Review', SHORTCUTS]]} onClose={closeShortcuts} />}
     </main>
   )
 }
@@ -871,13 +945,13 @@ function GuideBar({ step, total, phase, move, onNext, onBack, onStop }: {
         )}
       </p>
       <div className="guide-actions">
-        <button className="btn btn-quiet" onClick={onBack} disabled={step === 0 && phase === 'before'} aria-label="Back (Shift+Space)">
+        <button className="btn btn-quiet" onClick={onBack} disabled={step === 0 && phase === 'before'} aria-label="Back" title="Back (Shift+Space)" aria-keyshortcuts="Shift+Space">
           <IconPrev />
         </button>
-        <button className="btn btn-primary" onClick={onNext}>
-          {phase === 'before' ? 'Show the move' : last ? 'Finish' : 'Next moment'} <kbd>Space</kbd>
+        <button className="btn btn-primary" onClick={onNext} title="Space" aria-keyshortcuts="Space">
+          {phase === 'before' ? 'Show the move' : last ? 'Finish' : 'Next moment'}
         </button>
-        <button className="btn btn-quiet" onClick={onStop}>
+        <button className="btn btn-quiet" onClick={onStop} title="Stop (Esc)" aria-keyshortcuts="Escape">
           Stop
         </button>
       </div>
@@ -885,42 +959,14 @@ function GuideBar({ step, total, phase, move, onNext, onBack, onStop }: {
   )
 }
 
-const SHORTCUTS: [string, string][] = [
-  ['← → or J K', 'Previous / next move'],
-  ['Home End', 'Start / end of the game'],
-  ['Space', 'Play the guided review, or its next step'],
-  ['R', 'Retry the mistake on screen'],
-  ['F', 'Flip the board'],
-  ['Esc', 'Leave a line, retry or guided review'],
-  ['G', 'Back to the page you came from'],
-  ['?', 'Show or hide this list'],
+const SHORTCUTS: Shortcut[] = [
+  [['←', '→'], 'Previous / next move (also J and K)'],
+  [['Home', 'End'], 'Start / end of the game'],
+  [['Space'], 'Play the guided review, or its next step'],
+  [['Shift', 'Space'], 'Back a step in the guided review'],
+  [['R'], 'Retry the mistake on screen'],
+  [['F'], 'Flip the board'],
+  [['Esc'], 'Leave a line, retry or guided review'],
+  [['G'], 'Back to the page you came from'],
+  [['?'], 'Show or hide this list'],
 ]
-
-function Shortcuts({ onClose }: { onClose: () => void }) {
-  return (
-    <div className="sheet-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <aside className="sheet shortcuts" role="dialog" aria-modal aria-label="Keyboard shortcuts">
-        <header className="sheet-head">
-          <h2>Keyboard shortcuts</h2>
-          <button className="sheet-close" onClick={onClose} aria-label="Close">
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-              <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
-          </button>
-        </header>
-        <dl className="shortcut-list">
-          {SHORTCUTS.map(([keys, what]) => (
-            <div key={keys}>
-              <dt>
-                {keys.split(' ').map((k) => (
-                  <kbd key={k}>{k}</kbd>
-                ))}
-              </dt>
-              <dd>{what}</dd>
-            </div>
-          ))}
-        </dl>
-      </aside>
-    </div>
-  )
-}
