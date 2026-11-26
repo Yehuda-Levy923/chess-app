@@ -55,8 +55,15 @@ function tone(a: AudioContext, at: number, freq: number, { gain = 0.08, length =
   osc.stop(at + length + 0.02)
 }
 
-/** The sound for a move, from its SAN: capture, castle and check each sound a little different. */
+/**
+ * The sound for a move, from its SAN: capture, castle and check each sound a little different.
+ * Started just after the input that caused it, so building the sound never holds up the board.
+ */
 export function playMove(san: string) {
+  if (enabled) setTimeout(() => moveSound(san), 0)
+}
+
+function moveSound(san: string) {
   const a = audio()
   if (!a) return
   const t = a.currentTime + 0.005
@@ -77,6 +84,10 @@ export type Cue = 'right' | 'wrong' | 'brilliant'
 
 /** Short feedback cues: a rising pair for right, one low note for wrong, a bright triad for brilliant. */
 export function playCue(cue: Cue) {
+  if (enabled) setTimeout(() => cueSound(cue), 0)
+}
+
+function cueSound(cue: Cue) {
   const a = audio()
   if (!a) return
   const t = a.currentTime + 0.01

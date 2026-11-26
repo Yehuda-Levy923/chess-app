@@ -1,5 +1,6 @@
-import { useMemo, type CSSProperties } from 'react'
-import { Chessboard, defaultArrowOptions, type Arrow, type PieceDropHandlerArgs, type PieceRenderObject } from 'react-chessboard'
+import { Chess } from 'chess.js'
+import { memo, startTransition, useCallback, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Chessboard, defaultArrowOptions, type Arrow, type ChessboardOptions, type PieceDropHandlerArgs, type PieceRenderObject } from 'react-chessboard'
 import type { Label } from '../review/types'
 import { boardById, PIECE_CODES, pieceSetById, useAppearance, type PieceSetDef } from './appearance'
 import { Badge } from './Badge'
@@ -48,63 +49,128 @@ function piecesFor(set: PieceSetDef): PieceRenderObject {
   return pieces
 }
 
-export function GameBoard({ fen, orientation = 'white', arrows = [], lastMove, mark, check, hint, allowDragging = false, onPieceDrop, small = false, selected, targets, onSquareClick }: Props) {
+const NO_ARROWS: Arrow[] = []
+
+type Landed = { from: string; fen: string; move: [string, string]; check: string | null }
+
+/** The position after dropping a piece from `from` to `to`, or null if that isn't a legal move. */
+function land(fen: string, from: string, to: string): Landed | null {
+  try {
+    const chess = new Chess(fen)
+    chess.move({ from, to, promotion: 'q' })
+    const turn = chess.turn()
+    const king = chess.inCheck() ? chess.board().flat().find((p) => p?.type === 'k' && p.color === turn)?.square ?? null : null
+    return { from: fen, fen: chess.fen(), move: [from, to], check: king }
+  } catch {
+    return null
+  }
+}
+const COORD: CSSProperties = { fontSize: 'max(10px, 2cqw)', fontWeight: 600 }
+
+/**
+ * Memoised, with its callbacks held in refs: the review re-renders once a
+ * frame while the engine streams, and the board should only redraw when what
+ * it shows changes, so a piece mid-slide never loses a frame.
+ */
+export const GameBoard = memo(function GameBoard({ fen: givenFen, orientation = 'white', arrows: givenArrows = NO_ARROWS, lastMove: givenLastMove, mark: givenMark, check: givenCheck, hint, allowDragging = false, onPieceDrop, small = false, selected, targets, onSquareClick }: Props) {
+  // A dropped piece lands in the drop's own frame. The screen's update arrives as a transition
+  // (below), a frame or more later, so until the position it passes in changes, the board shows
+  // the position after the move itself; otherwise the old board would flash for a frame.
+  const [landed, setLanded] = useState<Landed | null>(null)
+  if (landed && landed.from !== givenFen) setLanded(null)
+  const shown = landed?.from === givenFen ? landed : null
+  const fen = shown?.fen ?? givenFen
+  const arrows = shown ? NO_ARROWS : givenArrows
+  const lastMove = shown?.move ?? givenLastMove
+  const mark = shown ? null : givenMark
+  const check = shown ? shown.check : givenCheck
+  const fenNow = useRef(givenFen)
+  fenNow.current = givenFen
+
   const { appearance } = useAppearance()
   const board = boardById(appearance.board)
   const pieces = useMemo(() => piecesFor(pieceSetById(appearance.pieces)), [appearance.pieces])
 
-  const squareStyles: Record<string, CSSProperties> = {}
-  if (lastMove) for (const sq of lastMove) squareStyles[sq] = { background: 'var(--last-move)' }
-  if (hint) squareStyles[hint] = { ...squareStyles[hint], boxShadow: 'inset 0 0 0 4px var(--hint, rgb(232 116 46 / 0.9))' }
-  if (check) squareStyles[check] = { ...squareStyles[check], boxShadow: 'inset 0 0 0 3px var(--check)', background: 'var(--check-fill)' }
-  if (selected) squareStyles[selected] = { ...squareStyles[selected], background: 'var(--last-move)' }
-  const targetSet = new Set(targets ?? [])
+  const drop = useRef(onPieceDrop)
+  drop.current = onPieceDrop
+  const click = useRef(onSquareClick)
+  click.current = onSquareClick
+  // The screen's own update after a drop (move list, engine, opening name) renders as a transition,
+  // so the board paints the piece on its new square first instead of waiting for all of it.
+  const onDrop = useCallback((args: PieceDropHandlerArgs) => {
+    let accepted = false
+    startTransition(() => {
+      accepted = drop.current?.(args) ?? false
+    })
+    if (accepted && args.targetSquare) setLanded(land(fenNow.current, args.sourceSquare, args.targetSquare))
+    return accepted
+  }, [])
+  const onClick = useCallback(({ square }: { square: string }) => click.current?.(square), [])
+  const clickable = !!onSquareClick
+
+  // Keys for what's drawn, so a new array with the same contents doesn't count as a change.
+  const lastKey = lastMove?.join() ?? ''
+  const targetKey = targets?.join() ?? ''
+  const arrowKey = arrows.map((a) => a.startSquare + a.endSquare + a.color).join()
+  const markLabel = mark?.label
+  const markSquare = mark?.square
+  // Keyed on arrowKey, not the array's identity.
+  const shownArrows = useMemo(() => arrows, [arrowKey])
+
+  const squareStyles = useMemo(() => {
+    const styles: Record<string, CSSProperties> = {}
+    if (lastKey) for (const sq of lastKey.split(',')) styles[sq] = { background: 'var(--last-move)' }
+    if (hint) styles[hint] = { ...styles[hint], boxShadow: 'inset 0 0 0 4px var(--hint, rgb(232 116 46 / 0.9))' }
+    if (check) styles[check] = { ...styles[check], boxShadow: 'inset 0 0 0 3px var(--check)', background: 'var(--check-fill)' }
+    if (selected) styles[selected] = { ...styles[selected], background: 'var(--last-move)' }
+    return styles
+  }, [lastKey, hint, check, selected])
 
   const visible = usePageVisible()
 
   const showCoords = appearance.coordinates && !small
-  const coord: CSSProperties = { fontSize: 'max(10px, 2cqw)', fontWeight: 600 }
+
+  const options = useMemo((): ChessboardOptions => {
+    const targetSet = new Set(targetKey ? targetKey.split(',') : [])
+    return {
+      position: fen,
+      boardOrientation: orientation,
+      pieces,
+      arrows: shownArrows,
+      squareStyles,
+      allowDragging,
+      // Only the side to move can be picked up.
+      canDragPiece: ({ piece }) => piece.pieceType[0] === fen.split(' ')[1],
+      allowDrawingArrows: !small,
+      onPieceDrop: onDrop,
+      onSquareClick: clickable ? onClick : undefined,
+      showNotation: showCoords,
+      showAnimations: !small,
+      animationDurationInMs: 160,
+      lightSquareStyle: { backgroundColor: board.image ? 'transparent' : board.light },
+      darkSquareStyle: { backgroundColor: board.image ? 'transparent' : board.dark },
+      lightSquareNotationStyle: { ...COORD, color: board.dark },
+      darkSquareNotationStyle: { ...COORD, color: board.light },
+      dropSquareStyle: { boxShadow: 'inset 0 0 0 3px rgb(255 255 255 / 0.55)' },
+      arrowOptions: { ...defaultArrowOptions, opacity: 0.8, arrowStartOffset: 0.28 },
+      squareRenderer: ({ square, children }) => (
+        <div style={{ width: '100%', height: '100%', ...squareStyles[square] }}>
+          {children}
+          {targetSet.has(square) && <span className="gameboard-target" aria-hidden />}
+          {markLabel && markSquare === square && (
+            <span className={`gameboard-mark ${markLabel === 'brilliant' || markLabel === 'great' ? 'celebrate' : ''}`}>
+              <Badge label={markLabel} size={28} />
+            </span>
+          )}
+        </div>
+      ),
+      }
+  }, [fen, orientation, pieces, shownArrows, squareStyles, allowDragging, small, onDrop, clickable, onClick, showCoords, board, targetKey, markLabel, markSquare])
 
   return (
     <div className={`gameboard ${small ? 'small' : ''}`} style={{ background: board.dark }}>
       {board.image && <img className="gameboard-image" src={board.image} alt="" draggable={false} crossOrigin={board.crossOrigin ? 'anonymous' : undefined} />}
-      {visible && (
-      <Chessboard
-        options={{
-          position: fen,
-          boardOrientation: orientation,
-          pieces,
-          arrows,
-          squareStyles,
-          allowDragging,
-          // Only the side to move can be picked up.
-          canDragPiece: ({ piece }) => piece.pieceType[0] === fen.split(' ')[1],
-          allowDrawingArrows: !small,
-          onPieceDrop,
-          onSquareClick: onSquareClick ? ({ square }) => onSquareClick(square) : undefined,
-          showNotation: showCoords,
-          showAnimations: !small,
-          animationDurationInMs: 160,
-          lightSquareStyle: { backgroundColor: board.image ? 'transparent' : board.light },
-          darkSquareStyle: { backgroundColor: board.image ? 'transparent' : board.dark },
-          lightSquareNotationStyle: { ...coord, color: board.dark },
-          darkSquareNotationStyle: { ...coord, color: board.light },
-          dropSquareStyle: { boxShadow: 'inset 0 0 0 3px rgb(255 255 255 / 0.55)' },
-          arrowOptions: { ...defaultArrowOptions, opacity: 0.8, arrowStartOffset: 0.28 },
-          squareRenderer: ({ square, children }) => (
-            <div style={{ width: '100%', height: '100%', ...squareStyles[square] }}>
-              {children}
-              {targetSet.has(square) && <span className="gameboard-target" aria-hidden />}
-              {mark && mark.square === square && (
-                <span className={`gameboard-mark ${mark.label === 'brilliant' || mark.label === 'great' ? 'celebrate' : ''}`}>
-                  <Badge label={mark.label} size={28} />
-                </span>
-              )}
-            </div>
-          ),
-        }}
-      />
-      )}
+      {visible && <Chessboard options={options} />}
     </div>
   )
-}
+})

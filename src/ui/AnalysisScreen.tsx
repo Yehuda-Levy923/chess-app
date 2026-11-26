@@ -78,6 +78,12 @@ export function AnalysisScreen({ seed, onPlayFrom, onReview }: Props) {
     return () => window.removeEventListener('keydown', onKey)
   })
 
+  // Build the opening book while nothing is happening, so the first move dropped doesn't wait for it.
+  useEffect(() => {
+    const idle = requestIdleCallback(() => getBook())
+    return () => cancelIdleCallback(idle)
+  }, [])
+
   const goto = (ply: number) => setLine((l) => ({ ...l, ply: Math.max(0, Math.min(l.moves.length, ply)) }))
   useBoardKeys(rootRef, { back: () => goto(line.ply - 1), forward: () => goto(line.ply + 1), first: () => goto(0), last: () => goto(line.moves.length) })
 
