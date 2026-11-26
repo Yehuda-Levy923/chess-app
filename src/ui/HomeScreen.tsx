@@ -6,7 +6,7 @@ import { usePageVisible } from './pageVisible'
 import { findings, type RankedFinding } from './findings'
 import { flare } from './fire'
 import { finalFen, moveCount, openingName } from './gameSummary'
-import { myResult, opponentOf, outcomeText, RESULT_TEXT, shortDate, sideOf } from './gameText'
+import { myResult, opponentOf, outcomeText, RESULT_TEXT, shortDate, SCORE_TEXT, sideOf } from './gameText'
 import { GameViewer } from './GameViewer'
 import { GamesDrawer, type Drill } from './GamesDrawer'
 import { useHistory } from './history'
@@ -232,7 +232,7 @@ export function HomeScreen({ username, onUsername, onOpen, onView, onPractice, d
                 All {games.length.toLocaleString()}
               </button>
             </h2>
-            <span className="form" aria-label="Last 20 results, newest on the right">
+            <span className="form num" aria-label="Last 20 results, newest on the right">
               {form.map((g) => {
                 const res = myResult(g, me)
                 return (
@@ -242,7 +242,9 @@ export function HomeScreen({ username, onUsername, onOpen, onView, onPractice, d
                     title={`${RESULT_TEXT[res]} vs ${opponentOf(g, me).username}, ${shortDate(g.endTime)}`}
                     onClick={() => setBoardId(g.uuid)}
                     aria-label={`${RESULT_TEXT[res]} vs ${opponentOf(g, me).username}`}
-                  />
+                  >
+                    {SCORE_TEXT[res]}
+                  </button>
                 )
               })}
               {winRun >= 3 && (
@@ -306,7 +308,10 @@ function GameLine({ game: g, me, on, onShow, accuracy, action, onAction }: LineP
         {fen ? <MiniBoard fen={fen} orientation={sideOf(g, me)} /> : <span className="miniboard" />}
         <span className="home-game-text">
           <span>
-            <span className={`result ${res}`}>{RESULT_TEXT[res]}</span> vs {opponentOf(g, me).username}
+            <span className={`score ${res}`} title={RESULT_TEXT[res]}>
+              {SCORE_TEXT[res]}
+            </span>{' '}
+            <span className="sr-only">{RESULT_TEXT[res]} </span>vs {opponentOf(g, me).username}
           </span>
           <span className="dim">
             {g.timeClass}, {shortDate(g.endTime, true)}

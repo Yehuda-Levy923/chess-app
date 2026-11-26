@@ -6,6 +6,9 @@ export type Result = 'won' | 'drawn' | 'lost'
 
 export const RESULT_TEXT: Record<Result, string> = { won: 'Won', drawn: 'Draw', lost: 'Lost' }
 
+/** A result scored as a tournament crosstable scores it. */
+export const SCORE_TEXT: Record<Result, string> = { won: '1', drawn: '½', lost: '0' }
+
 const DRAWS = ['agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient']
 
 /** A chess.com result code from one player's side. */

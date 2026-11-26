@@ -27,12 +27,14 @@ type Props = {
 export function Sidebar({ view, onView, username, rating, onSettings }: Props) {
   return (
     <nav className="sidebar" aria-label="Main">
-      <div className="brand">Game review</div>
+      <div className="brand">
+        <span className="brand-name">Game review</span>
+      </div>
 
       <ul className="side-nav">
         {NAV.map((n) => (
           <li key={n.id}>
-            <button className={`side-item ${view === n.id ? 'on' : ''}`} onClick={() => onView(n.id)} aria-current={view === n.id ? 'page' : undefined} title={`${n.name} (${n.key})`}>
+            <button className={`side-item ${view === n.id ? 'on' : ''}`} onClick={() => onView(n.id)} aria-current={view === n.id ? 'page' : undefined} title={`${n.name} (${n.key})`} aria-keyshortcuts={n.key}>
               {n.icon}
               <span className="side-name">{n.name}</span>
             </button>

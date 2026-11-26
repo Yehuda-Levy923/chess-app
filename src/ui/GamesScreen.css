@@ -175,19 +175,6 @@
   min-width: 0;
 }
 
-.game-line .result {
-  font-weight: 600;
-}
-
-.game-line .result.drawn {
-  color: var(--ink-2);
-}
-
-.game-line .result.lost {
-  color: var(--ink-3);
-  font-weight: 400;
-}
-
 .game-vs {
   color: var(--ink-2);
   white-space: nowrap;

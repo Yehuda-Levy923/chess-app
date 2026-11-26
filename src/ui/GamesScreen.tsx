@@ -3,7 +3,7 @@ import type { ChessComGame } from '../chesscom/api'
 import type { GameFacts, Outcome } from '../insights/facts'
 import type { GameSummary } from '../review/summary'
 import { finalFen, moveCount, openingName } from './gameSummary'
-import { HOW, monthLabel, myResult, opponentOf, outcomeText, RESULT_TEXT, shortDate, sideOf } from './gameText'
+import { HOW, monthLabel, myResult, opponentOf, outcomeText, RESULT_TEXT, SCORE_TEXT, shortDate, sideOf } from './gameText'
 import { GameViewer } from './GameViewer'
 import { useHistory } from './history'
 import { notForBoard, onScreen } from './keys'
@@ -253,7 +253,10 @@ function GameRow({ game: g, me, ours, on, onPreview, onOpen }: { game: ChessComG
       {fen ? <MiniBoard fen={fen} orientation={side} /> : <span className="miniboard" />}
       <span className="game-main">
         <span className="game-line">
-          <span className={`result ${result}`}>{RESULT_TEXT[result]}</span>
+          <span className={`score ${result}`} title={RESULT_TEXT[result]}>
+            {SCORE_TEXT[result]}
+          </span>
+          <span className="sr-only">{RESULT_TEXT[result]}</span>
           <span className="game-vs">
             vs <span className="game-opp">{opp.username}</span> <span className="num dim">{opp.rating}</span>
           </span>

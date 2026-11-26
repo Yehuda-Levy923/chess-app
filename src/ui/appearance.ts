@@ -1,19 +1,21 @@
 import { createContext, useContext } from 'react'
 
 // Everything the viewer can restyle: page theme, board and piece set. The
-// default look is the Fire theme (the user's own photo, public/backgrounds)
-// with chess.com's Burled Wood board and Lolz pieces. Those images
+// default look is the Clock theme (a tournament clock's blue lacquer, ivory
+// and brass) with chess.com's Burled Wood board and Lolz pieces. Fire, the
+// user's own photo in public/backgrounds, is still offered. Those images
 // are chess.com's and are loaded from their CDN, never copied into the repo, so
 // this stays a private tool. The other sets are open-licence copies from Lichess
 // in public/pieces and public/boards.
 
 const CHESSCOM = 'https://images.chesscomfiles.com/chess-themes'
 
-export type ThemeId = 'system' | 'fire' | 'walnut' | 'graphite' | 'felt' | 'paper'
+export type ThemeId = 'system' | 'clock' | 'fire' | 'walnut' | 'graphite' | 'felt' | 'paper'
 
 export type Theme = { id: ThemeId; name: string; swatch: [string, string, string] }
 
 export const THEMES: Theme[] = [
+  { id: 'clock', name: 'Clock', swatch: ['#101a4a', '#2234a0', '#e3ae48'] },
   { id: 'fire', name: 'Fire', swatch: ['#070403', '#ff6a1a', '#ffd27a'] },
   { id: 'walnut', name: 'Walnut', swatch: ['#1c1814', '#2a241e', '#efe6d8'] },
   { id: 'graphite', name: 'Graphite', swatch: ['#161616', '#222221', '#ecebe6'] },
@@ -64,18 +66,22 @@ export const PIECE_SETS: PieceSetDef[] = [
 
 export type Appearance = { theme: ThemeId; board: string; pieces: string; coordinates: boolean; sound: boolean }
 
-export const DEFAULT_APPEARANCE: Appearance = { theme: 'fire', board: 'burled', pieces: 'lolz', coordinates: true, sound: true }
+export const DEFAULT_APPEARANCE: Appearance = { theme: 'clock', board: 'burled', pieces: 'lolz', coordinates: true, sound: true }
 
 const KEY = 'appearance'
+// Saves from before the Clock theme carry no version. They keep their board,
+// pieces and switches but open once on Clock, the new default; choosing any
+// other theme after that sticks.
+const VERSION = 2
 
 // Per-viewer convenience: an unreadable store just means the defaults.
 export function loadAppearance(): Appearance {
   try {
     const raw = localStorage.getItem(KEY)
     if (!raw) return DEFAULT_APPEARANCE
-    const saved = JSON.parse(raw) as Partial<Appearance>
+    const saved = JSON.parse(raw) as Partial<Appearance> & { v?: number }
     return {
-      theme: THEMES.some((t) => t.id === saved.theme) ? saved.theme! : DEFAULT_APPEARANCE.theme,
+      theme: saved.v === VERSION && THEMES.some((t) => t.id === saved.theme) ? saved.theme! : DEFAULT_APPEARANCE.theme,
       board: BOARDS.some((b) => b.id === saved.board) ? saved.board! : DEFAULT_APPEARANCE.board,
       pieces: PIECE_SETS.some((p) => p.id === saved.pieces) ? saved.pieces! : DEFAULT_APPEARANCE.pieces,
       coordinates: saved.coordinates ?? DEFAULT_APPEARANCE.coordinates,
@@ -88,7 +94,7 @@ export function loadAppearance(): Appearance {
 
 export function saveAppearance(a: Appearance) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(a))
+    localStorage.setItem(KEY, JSON.stringify({ ...a, v: VERSION }))
   } catch {
     // ignore
   }

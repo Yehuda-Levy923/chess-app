@@ -7,8 +7,22 @@
  * classifications share one neutral and differ by icon.
  */
 :root {
-  --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  --font-display: 'Sitka Heading', 'Sitka Display', 'Sitka', Georgia, serif;
+  /* Bahnschrift is DIN, the face of instruments and clock faces; its width
+     axis gives condensed figures for clocks and scores. Notation and coach
+     notes are set in a book serif, the way annotated games are printed. */
+  --font: 'Bahnschrift', 'DIN Alternate', 'Segoe UI Variable Text', system-ui, sans-serif;
+  --font-display: 'Bahnschrift', 'DIN Alternate', 'Segoe UI Variable Display', system-ui, sans-serif;
+  --font-book: 'Sitka Text', 'Iowan Old Style', Georgia, serif;
+  --font-figurine: 'Segoe UI Symbol', 'Noto Sans Symbols 2', 'Apple Symbols', serif;
+
+  /* The chess clock's parts. Themes without a clock of their own fall back to their surfaces. */
+  --case: var(--surface-raised);
+  --case-hi: var(--rule-strong);
+  --case-ink: var(--ink);
+  --dial: #f2ecdc;
+  --dial-ink: #1a1c2e;
+  --brass: var(--accent);
+  --flag: var(--tone-blunder);
 
   --badge-quiet: #6a645a;
   --badge-warn: #f3eee4;
@@ -130,6 +144,46 @@
 }
 
 /*
+ * Clock, the default: the colours of a tournament clock, kept calm. Ink-blue
+ * page, a lacquer-blue frame, ivory for what's current and brass for the one
+ * mark that matters. White's and Black's territory are boxwood and ebony, the
+ * woods a Staunton set is turned from.
+ */
+:root[data-theme='clock'] {
+  color-scheme: dark;
+  --surface: #101a4a;
+  --surface-raised: #16225a;
+  --surface-sunk: #0b1238;
+  --ink: #f2ecdc;
+  --ink-2: #c2c3db;
+  --ink-3: #8b90b8;
+  --rule: #253274;
+  --rule-strong: #3a4890;
+  --select: #1f2c70;
+  --tone-found: #3fb4e6;
+  --tone-error: #ef8a2c;
+  --tone-blunder: #e2402f;
+  --graph-white: #e9cf98;
+  --graph-black: #1a140f;
+  --graph-mid: #8a7a5c;
+  --grain-opacity: 0.05;
+  --case: #1b2a82;
+  --case-hi: #2e3f9e;
+  --case-ink: #f2ecdc;
+  --brass: #e3ae48;
+  --flag: #e2402f;
+  --accent: #e3ae48;
+  --accent-ink: #1d1406;
+  --accent-hover: #f0c063;
+  --btn-face: #1b2865;
+  --btn-face-hover: #24337a;
+  --btn-edge: #3a4890;
+  --btn-sheen: rgb(255 255 255 / 0.07);
+  --last-move: rgb(227 174 72 / 0.5);
+  --best-arrow: rgb(63 180 230 / 0.9);
+}
+
+/*
  * Fire: the user's photo behind everything. The overlay is heaviest at the
  * edges where text sits and lightest down the middle, and panels carry their
  * own near-opaque fill, so the flames read as light behind the work rather
@@ -183,8 +237,9 @@ body {
   background-color: var(--surface);
   color: var(--ink);
   font-family: var(--font);
-  font-size: 14px;
+  font-size: 14.5px;
   line-height: 1.45;
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   transition: background-color 200ms;
 }
@@ -231,8 +286,72 @@ button:disabled {
 }
 
 :focus-visible {
-  outline: 2px solid var(--tone-found);
+  outline: 2px solid var(--brass);
   outline-offset: 2px;
+}
+
+/* Figurine notation: ♘f3 instead of Nf3, as chess books print it. */
+.fig {
+  font-family: var(--font-figurine);
+  font-weight: 400;
+  margin-right: 0.04em;
+}
+
+.book {
+  font-family: var(--font-book);
+}
+
+/* A game's result as a crosstable scores it: 1, ½ or 0. A win is the ivory tile. */
+.score {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 20px;
+  border-radius: 3px;
+  background: var(--surface-sunk);
+  color: var(--ink-3);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  font-stretch: 75%;
+  line-height: 1;
+  align-self: center;
+}
+
+.score.won {
+  background: var(--dial);
+  color: var(--dial-ink);
+}
+
+.score.drawn {
+  background: var(--rule-strong);
+  color: var(--ink);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Key caps, shown beside the control a key triggers. */
+kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+  opacity: 0.75;
 }
 
 input,
@@ -269,18 +388,17 @@ select {
   height: 36px;
   padding: 0 14px;
   border: 1px solid var(--btn-edge);
-  border-radius: 3px;
+  border-radius: 4px;
   background: var(--btn-face);
   box-shadow: inset 0 1px 0 var(--btn-sheen), 0 1px 0 rgb(0 0 0 / 0.25);
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
   text-decoration: none;
   transition:
     border-color 120ms,
-    background-color 120ms,
-    transform 60ms;
+    background-color 120ms;
 }
 
 .btn:not(:disabled):hover {
@@ -289,15 +407,15 @@ select {
 }
 
 .btn:not(:disabled):active {
-  transform: translateY(1px);
   box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.3);
+  background: var(--select);
 }
 
 .btn-primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 1px 0 rgb(0 0 0 / 0.3);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), 0 1px 0 rgb(0 0 0 / 0.3);
 }
 
 .btn-primary:not(:disabled):hover {

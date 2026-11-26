@@ -26,9 +26,10 @@
 
 .home-rating-value {
   font-family: var(--font-display);
-  font-size: 34px;
-  font-weight: 600;
-  line-height: 1;
+  font-size: 48px;
+  font-weight: 700;
+  font-stretch: 75%;
+  line-height: 0.9;
 }
 
 .home-rating-change {
@@ -78,9 +79,12 @@
 }
 
 .home-board-title {
+  overflow-wrap: anywhere;
   font-family: var(--font-display);
-  font-size: 21px;
-  font-weight: 600;
+  font-size: 26px;
+  font-weight: 700;
+  font-stretch: 80%;
+  line-height: 1.1;
 }
 
 .home-open {
@@ -111,9 +115,9 @@
   align-items: baseline;
   justify-content: space-between;
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
-  color: var(--ink-2);
+  color: var(--brass);
 }
 
 .home-block p {
@@ -128,9 +132,10 @@
 
 .home-finding-title {
   font-family: var(--font-display);
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.2;
+  font-size: 28px;
+  font-weight: 700;
+  font-stretch: 80%;
+  line-height: 1.05;
 }
 
 .home-finding .perfbar {
@@ -144,43 +149,56 @@
   margin-top: 12px;
 }
 
-/* Results strip: filled won, half drawn, hollow lost. Shape, not colour. */
+/* Results as a crosstable row: 1 for a win, ½ a draw, 0 a loss. */
 .form {
   display: flex;
-  gap: 3px;
-  margin-bottom: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-bottom: 12px;
 }
 
 .form-cell {
-  width: 12px;
-  height: 16px;
+  width: 20px;
+  height: 26px;
   padding: 0;
-  border-radius: 1px;
-  border: 1px solid var(--ink-2);
-  background: none;
+  border: 0;
+  border-radius: 3px;
+  background: var(--surface-sunk);
+  color: var(--ink-3);
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  font-stretch: 75%;
   cursor: pointer;
+  transition: transform 70ms, background-color 120ms;
 }
 
 .form-cell.won {
-  background: var(--ink);
-  border-color: var(--ink);
+  background: var(--dial);
+  color: var(--dial-ink);
 }
 
 .form-cell.drawn {
-  background: linear-gradient(to top, var(--ink-2) 50%, transparent 50%);
+  background: var(--rule-strong);
+  color: var(--ink);
+}
+
+.form-cell:hover {
+  outline: 2px solid var(--brass);
+  outline-offset: 1px;
+}
+
+.form-cell:active {
+  transform: translateY(1px);
 }
 
 .home-run {
   margin-left: 10px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--brass);
   white-space: nowrap;
-}
-
-.form-cell:hover {
-  outline: 1px solid var(--ink);
-  outline-offset: 1px;
 }
 
 .home-games {
@@ -244,15 +262,6 @@
   font-size: 12.5px;
 }
 
-.home-game .result {
-  font-weight: 600;
-}
-
-.home-game .result.lost {
-  font-weight: 400;
-  color: var(--ink-3);
-}
-
 .home-game-acc {
   margin-left: auto;
   font-weight: 600;
@@ -272,9 +281,10 @@
 .welcome-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 38px;
-  font-weight: 600;
-  line-height: 1.12;
+  font-size: 52px;
+  font-weight: 700;
+  font-stretch: 78%;
+  line-height: 1;
 }
 
 .welcome-text {
@@ -322,7 +332,7 @@
   }
 
   .home-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .home-board {
