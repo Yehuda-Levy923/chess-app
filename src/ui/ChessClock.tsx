@@ -1,34 +1,33 @@
 import type { ReactNode } from 'react'
-import { formatClock } from './gameInfo'
+import { formatClock, LOW_CLOCK } from './gameInfo'
 import './ChessClock.css'
 
 type Side = 'white' | 'black'
 
-type Face = {
-  /** Seconds left on this side's clock, or null when the game has no clock */
+export type ClockFace = {
+  /** Seconds showing on this side's clock, or null when the game has no clock */
   seconds: number | null
-  /** Seconds this side spent on its last move so far, if the PGN records it */
+  /** Seconds this side spent on its last move so far, if known */
   spent: number | null
   /** This side lost on time */
   flagged: boolean
-  /** The player's name and rating */
-  name: ReactNode
-  /** Accuracy and the like */
+  /** Whose face it is, and the figures that go with the player (accuracy and the like) */
   info: ReactNode
 }
 
 type Props = {
-  white: Face
-  black: Face
-  /** The time control's starting time in seconds */
+  white: ClockFace
+  black: ClockFace
+  /** The time control's starting time in seconds; null for a clock that counts up */
   base: number | null
-  toMove: Side
+  /** The side whose clock is running, or null when neither is (the game is over) */
+  toMove: Side | null
 }
 
 /**
- * Both players at the move on the board: accuracy, the clock as it stood,
- * how much of the starting time was left, and what the last move cost.
- * The side to move reads at full strength.
+ * A tournament clock: two faces in one case, the time the large figure on
+ * each. The running side's face is lit ivory and the other is dark, the way
+ * one side of a real clock is live at a time; a fallen flag stays down.
  */
 export function ChessClock({ white, black, base, toMove }: Props) {
   return (
@@ -36,25 +35,20 @@ export function ChessClock({ white, black, base, toMove }: Props) {
       {(['white', 'black'] as const).map((side) => {
         const face = side === 'white' ? white : black
         const left = face.seconds !== null && base ? Math.min(1, Math.max(0, face.seconds / base)) : null
+        const low = face.flagged || (left !== null && left < LOW_CLOCK)
         return (
-          <div key={side} className={`clock-half ${side} ${side === toMove ? 'running' : ''}`}>
-            <div className="clock-name">{face.name}</div>
+          <div key={side} className={`clock-half ${side}`}>
             <div className="clock-info">{face.info}</div>
-            <div className="clock-row">
-              <span className={`clock-time num ${face.flagged || (left !== null && left < 0.1) ? 'low' : ''}`}>
-                {face.seconds === null ? '–:––' : formatClock(face.flagged ? 0 : face.seconds)}
-              </span>
-              {face.flagged ? (
-                <span className="clock-spent">lost on time</span>
-              ) : (
-                face.spent !== null && <span className="clock-spent num">last move {formatSpent(face.spent)}</span>
+            <div className={`clock-face ${side === toMove ? 'running' : ''} ${low ? 'low' : ''} ${face.flagged ? 'flagged' : ''}`}>
+              <span className="clock-time num">{face.seconds === null ? '–:––' : formatClock(face.flagged ? 0 : face.seconds)}</span>
+              <span className="clock-flag" aria-hidden />
+              {left !== null && (
+                <span className="clock-left" role="img" aria-label={`${Math.round(left * 100)}% of the starting time left`}>
+                  <span style={{ width: `${(face.flagged ? 0 : left) * 100}%` }} />
+                </span>
               )}
             </div>
-            {left !== null && (
-              <span className="clock-left" role="img" aria-label={`${Math.round(left * 100)}% of the starting time left`}>
-                <span style={{ width: `${(face.flagged ? 0 : left) * 100}%` }} />
-              </span>
-            )}
+            <div className="clock-spent num">{face.flagged ? 'flag fell' : face.spent !== null ? `last move ${formatSpent(face.spent)}` : ''}</div>
           </div>
         )
       })}

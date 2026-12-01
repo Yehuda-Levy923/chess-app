@@ -1,14 +1,10 @@
 .practice {
   max-width: 1280px;
-  padding: 32px 40px 64px;
+  padding: 24px 40px 40px;
 }
 
 .practice-head {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  padding-bottom: 18px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--rule-strong);
 }
 
@@ -33,26 +29,63 @@
   margin: 0 0 8px;
 }
 
+.practice {
+  /* The board takes the window's height, or what its width leaves beside a panel wide enough for the game's landscape. */
+  --board: min(calc(100vh - 64px), calc(100vw - 220px - 80px - 40px - 400px), 780px);
+}
+
 .puzzle-loading {
-  height: min(calc(100vh - 190px), 680px);
+  height: var(--board);
 }
 
 .puzzle {
   display: grid;
-  grid-template-columns: minmax(0, min(calc(100vh - 190px), 680px)) minmax(300px, 380px);
-  gap: 40px;
-  align-items: start;
-  margin-top: 24px;
+  grid-template-columns: var(--board) minmax(300px, 440px);
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    'board head'
+    'board panel';
+  gap: 0 40px;
 }
 
-.puzzle-where {
+.puzzle-board {
+  grid-area: board;
+}
+
+/* The game the position came from is the panel: its landscape and clocks take all the height
+     the prompt and the buttons leave, down to the board's lower edge. */
+.puzzle-panel .graph {
+  flex: 1;
+  min-height: 0;
   display: flex;
-  justify-content: space-between;
-  margin: 10px 0 0;
-  font-size: 13px;
+  flex-direction: column;
+  margin-top: 18px;
+}
+
+.puzzle-panel .graph-plot {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.puzzle-panel .graph-eval {
+  flex: 1;
+  height: auto;
+  min-height: 120px;
+}
+
+.puzzle-panel .graph-clocks {
+  flex: none;
+  height: 84px;
+}
+
+.puzzle-head {
+  grid-area: head;
 }
 
 .puzzle-panel {
+  grid-area: panel;
   display: flex;
   flex-direction: column;
 }
@@ -60,23 +93,39 @@
 .puzzle-prompt {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 28px;
-  font-weight: 600;
-  line-height: 1.15;
+  font-size: 40px;
+  font-weight: 700;
+  font-stretch: 78%;
+  line-height: 1;
 }
 
+/* Three lines kept, so neither a shorter nor a longer sentence moves the buttons. */
 .puzzle-context {
-  margin: 10px 0 0;
+  min-height: 4.35em;
+  margin: 12px 0 0;
+  font-family: var(--font-book);
+  font-size: 15.5px;
+  line-height: 1.45;
   color: var(--ink-2);
 }
 
+.puzzle-context strong {
+  color: var(--ink);
+}
+
+.puzzle-repeat {
+  color: var(--brass);
+  font-weight: 700;
+}
+
 .puzzle-status {
-  min-height: 56px;
-  margin-top: 18px;
+  min-height: 48px;
+  margin-top: 14px;
+  font-size: 15.5px;
 }
 
 .puzzle-status p {
-  margin: 0 0 4px;
+  margin: 0;
 }
 
 .puzzle-status .right {
@@ -88,53 +137,122 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 8px;
 }
 
-.puzzle-actions kbd,
-.puzzle-next kbd {
-  margin-left: 6px;
-  opacity: 0.7;
+.puzzle-actions .btn {
+  height: 44px;
 }
 
 .puzzle-next {
-  height: 44px;
-  padding: 0 18px;
+  padding: 0 22px;
 }
 
-/* The session's numbers as one row under a rule. */
-.puzzle-session {
+/* The run of results and the counts stand at the foot of the panel, level with the board's edge. */
+.practice-tally-block {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 28px;
-  margin: 28px 0 0;
-  padding-top: 14px;
-  border-top: 1px solid var(--rule);
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
 }
 
-.puzzle-session div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.puzzle-session dt {
-  font-size: 12px;
-  color: var(--ink-3);
-}
-
-.puzzle-session dd {
+.practice-run {
+  flex: none;
   margin: 0;
-  font-size: 18px;
-  font-weight: 600;
+  font-family: var(--font-book);
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.practice-run .num {
+  font-family: var(--font);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.practice-form {
+  display: flex;
+  gap: 3px;
+  min-width: 0;
+  min-height: 26px;
+}
+
+.practice-form .score {
+  width: 22px;
+  height: 26px;
+  font-size: 17px;
+}
+
+/* A new result is written onto the end of the row. */
+.practice-form .score.latest {
+  animation: tile-in 140ms ease-out both;
+}
+
+@keyframes tile-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
 }
 
 @media (max-width: 1100px) {
   .practice {
-    padding: 24px 20px 48px;
+    --board: min(calc(100vw - 64px - 40px), 620px);
+    padding: 20px 20px 40px;
   }
 
   .puzzle {
-    grid-template-columns: 1fr;
+    grid-template-columns: var(--board);
+    grid-template-rows: auto;
+    grid-template-areas:
+      'head'
+      'board'
+      'panel';
+    gap: 14px;
+  }
+
+  .puzzle-context,
+  .puzzle-status {
+    min-height: 0;
+  }
+}
+
+/* Phones: the prompt, the board, then the buttons, all on the first screen. */
+@media (max-width: 700px) {
+  .practice {
+    --board: calc(100vw - 24px);
+    padding: 10px 12px 24px;
+  }
+
+  .practice-head {
+    display: none;
+  }
+
+  .puzzle {
+    /* The column, not the window, sets the board's width: a window's width includes its scrollbar. */
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 0;
+    gap: 10px;
+  }
+
+  .puzzle-prompt {
+    font-size: 30px;
+  }
+
+  .puzzle-context {
+    margin-top: 6px;
+    font-size: 14.5px;
+  }
+
+  .puzzle-panel {
+    display: grid;
+  }
+
+  .puzzle-status {
+    margin-top: 0;
+  }
+
+  .puzzle-status:empty {
+    display: none;
   }
 }

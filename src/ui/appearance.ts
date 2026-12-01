@@ -106,6 +106,9 @@ export function applyTheme(theme: ThemeId) {
   else document.documentElement.dataset.theme = theme
 }
 
+/** A theme colour as a plain value, for the board's arrows, which take a colour rather than a CSS variable. */
+export const themeColor = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+
 export const boardById = (id: string) => BOARDS.find((b) => b.id === id) ?? BOARDS[0]
 export const pieceSetById = (id: string) => PIECE_SETS.find((p) => p.id === id) ?? PIECE_SETS[0]
 

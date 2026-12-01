@@ -1,3 +1,4 @@
+import { Chess } from 'chess.js'
 import type { ReactNode } from 'react'
 import { clockTargets } from '../insights/clockTargets'
 import { conversion } from '../insights/conversion'
@@ -8,8 +9,10 @@ import { DivergingBars, LineChart, PerfBar } from './charts'
 import { byMonth, comparePeriods, findings, type RankedFinding } from './findings'
 import { derived } from './derived'
 import type { Drill } from './GamesDrawer'
+import { formatClock } from './gameInfo'
+import { MiniBoard } from './MiniBoard'
 import { formatDate } from './dates'
-import { clockAdvice, secs } from './technique'
+import { clockAdvice } from './technique'
 
 type Props = {
   /** Games in the current filter */
@@ -25,7 +28,7 @@ type Props = {
 }
 
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`
-const signed = (x: number, digits = 1) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(digits)}`
+const signed = (x: number, digits = 1) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
 
 /**
  * The strip above every section: rating, score and the rest over the filter's
@@ -46,7 +49,8 @@ export function InsightsKpis({ games, history, periodDays, ratingClass, onDrill 
   return (
     <dl className="kpis" aria-label={`Last ${days} days`}>
       <div className="kpi kpis-period" title={`Each change is ${versus}`}>
-        <dt>Period</dt>
+        {/* With every game in the filter, the strip still reads the latest stretch. */}
+        <dt>{periodDays === null ? 'Lately' : 'Period'}</dt>
         <dd>Last {days} days</dd>
       </div>
       <div className="kpi">
@@ -135,23 +139,17 @@ export function InsightsSummary({ games, history, ratingClass, reviewed, onDrill
     if (f.kind !== 'clock') return null
     const losses = games.filter((g) => f.ids.has(g.id) && g.outcome === 'lost')
     const onTime = losses.filter((g) => g.how === 'timeout').length
-    const target = derived(games, 'clock-target', () => {
-      const t = clockTargets(games)[0]
-      return t ? clockAdvice(t) : null
-    })
     return losses.length ? (
       <>
         <span className="num">{onTime.toLocaleString()}</span> of its <span className="num">{losses.length.toLocaleString()}</span> losses were on time.
-        {target && (
-          <span className="finding-advice">
-            {' '}
-            In {target.timeClass}, aim to reach move {target.move} with about {secs(target.won)}: that's what you had in your wins, against {secs(target.flagged)} in
-            the games you lost on time.
-          </span>
-        )}
       </>
     ) : null
   }
+  // The two clocks the time-trouble finding comes down to: what you had left in your wins, and in the games you lost on time.
+  const clockTarget = derived(games, 'clock-target', () => {
+    const t = clockTargets(games)[0]
+    return t ? clockAdvice(t) : null
+  })
   const peak = series.reduce<{ t: number; rating: number } | null>((best, p) => (!best || p.rating > best.rating ? p : best), null)
 
   return (
@@ -164,7 +162,7 @@ export function InsightsSummary({ games, history, ratingClass, reviewed, onDrill
           ) : (
             <ol className="findings">
               {clear.map((f) => (
-                <FindingRow key={f.id} f={f} onDrill={() => drillFinding(f)} extra={detailFor(f)} />
+                <FindingRow key={f.id} f={f} games={games} clock={clockTarget} onDrill={() => drillFinding(f)} extra={detailFor(f)} />
               ))}
             </ol>
           )}
@@ -173,7 +171,7 @@ export function InsightsSummary({ games, history, ratingClass, reviewed, onDrill
               <h3 className="sum-sub">Possible, could be chance</h3>
               <ol className="findings quiet">
                 {possible.map((f) => (
-                  <FindingRow key={f.id} f={f} onDrill={() => drillFinding(f)} extra={detailFor(f)} />
+                  <FindingRow key={f.id} f={f} games={games} clock={clockTarget} onDrill={() => drillFinding(f)} extra={detailFor(f)} />
                 ))}
               </ol>
             </>
@@ -187,7 +185,7 @@ export function InsightsSummary({ games, history, ratingClass, reviewed, onDrill
           ) : (
             <ol className="findings">
               {strengths.map((f) => (
-                <FindingRow key={f.id} f={f} onDrill={() => drillFinding(f)} extra={detailFor(f)} />
+                <FindingRow key={f.id} f={f} games={games} clock={clockTarget} onDrill={() => drillFinding(f)} extra={detailFor(f)} />
               ))}
             </ol>
           )}
@@ -250,26 +248,68 @@ export function InsightsSummary({ games, history, ratingClass, reviewed, onDrill
   )
 }
 
-function FindingRow({ f, onDrill, extra }: { f: RankedFinding; onDrill: () => void; extra?: ReactNode }) {
+type ClockTarget = { timeClass: string; move: number; won: number; flagged: number }
+
+/**
+ * One finding as a line: the thing it is about drawn as itself (the opening's
+ * position, the two clocks, the king that stayed in the middle), then the
+ * score against the expected one, and what the gap has cost in game points.
+ */
+function FindingRow({ f, games, clock, onDrill, extra }: { f: RankedFinding; games: GameFacts[]; clock: ClockTarget | null; onDrill: () => void; extra?: ReactNode }) {
   return (
     <li className="finding">
-      <span className="finding-cost">
-        <span className="num">{signed(-f.cost, 0)}</span>
-        <span className="finding-unit">points</span>
-      </span>
+      <FindingObject f={f} games={games} clock={clock} />
       <span className="finding-body">
         <span className="finding-title">{f.title}</span>
         <span className="finding-text">
-          You score <span className="num">{pct(f.actual)}</span> where your ratings predicted <span className="num">{pct(f.expected)}</span>, over <span className="num">{f.games.toLocaleString()}</span> games.
-          {extra && <> {extra}</>}
+          <span className="num">{pct(f.actual)}</span> scored, <span className="num">{pct(f.expected)}</span> expected.{extra && <> {extra}</>}
         </span>
         <PerfBar actual={f.actual} expected={f.expected} />
       </span>
-      <button className="btn btn-quiet finding-games" onClick={onDrill}>
-        Games
-      </button>
+      <span className="finding-cost">
+        <span className="num">{signed(-f.cost, 0)}</span>
+        <button className="link-button finding-games" onClick={onDrill}>
+          {f.games.toLocaleString()} games
+        </button>
+      </span>
     </li>
   )
+}
+
+function FindingObject({ f, games, clock }: { f: RankedFinding; games: GameFacts[]; clock: ClockTarget | null }) {
+  if (f.kind === 'opening') {
+    const fen = derived(games, `fen:${f.id}`, () => familyFen(games.filter((g) => f.ids.has(g.id))))
+    return <span className="finding-object">{fen && <MiniBoard fen={fen} orientation={f.id.split(':')[1] === 'black' ? 'black' : 'white'} />}</span>
+  }
+  // A king left on its square behind its pawns, or tucked away on the queen's side.
+  if (f.kind === 'castling') return <span className="finding-object"><MiniBoard fen={f.id === 'castling:long' ? '8/8/8/8/8/8/PPP5/2KR4 w - - 0 1' : '8/8/8/8/8/8/3PPP2/4K3 w - - 0 1'} /></span>
+  if (f.kind === 'clock' && clock) {
+    return (
+      <span className="finding-object finding-clocks" title={`After move ${clock.move} in ${clock.timeClass}: what was left on your clock in the games you won, and in the ones you lost on time`}>
+        <span className="mini-face won num">{formatClock(clock.won)}</span>
+        <span className="mini-face num">{formatClock(clock.flagged)}</span>
+      </span>
+    )
+  }
+  return <span className="finding-object" />
+}
+
+/** The position a family of openings is known by: where its commonest first three moves leave the board. */
+function familyFen(games: GameFacts[]): string | null {
+  const lines = new Map<string, number>()
+  for (const g of games.slice(0, 300)) {
+    const line = g.sans.slice(0, 6).join(' ')
+    lines.set(line, (lines.get(line) ?? 0) + 1)
+  }
+  const commonest = [...lines].sort((a, b) => b[1] - a[1])[0]?.[0]
+  if (!commonest) return null
+  const chess = new Chess()
+  try {
+    for (const san of commonest.split(' ')) chess.move(san)
+  } catch {
+    return null
+  }
+  return chess.fen()
 }
 
 /** The filter minus its period: the history's games with the same time controls and colours as `games`. */

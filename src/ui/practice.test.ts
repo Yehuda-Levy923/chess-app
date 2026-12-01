@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GameSummary } from '../review/summary'
-import { practiceOrder, practicePool } from './practice'
+import { practiceOrder, practicePool, withResult } from './practice'
 
 // Label letters: b best, i inaccuracy, m mistake, M miss, x blunder.
 const summary = (gameId: string, labels: string, firstColor: 'w' | 'b' = 'w'): GameSummary =>
@@ -45,5 +45,24 @@ describe('practiceOrder', () => {
     const pool = practicePool([summary('old', 'xbxbx')], () => ({ side: 'white', endTime: 1 }))
     const order = practiceOrder(pool, new Set(['old:0']))
     expect(order.map((p) => p.id)).toEqual(['old:2', 'old:4', 'old:0'])
+  })
+})
+
+describe('practice progress', () => {
+  const fresh = { again: [], next: null, form: [], played: 0, streak: 0, best: 0 }
+
+  it('queues a missed position to come back and ends the streak', () => {
+    const solved = withResult(withResult(fresh, 'a:1', true), 'a:2', true)
+    const missed = withResult(solved, 'a:3', false)
+    expect(missed.again).toEqual(['a:3'])
+    expect(missed.streak).toBe(0)
+    expect(missed.best).toBe(2)
+    expect(missed.form).toEqual([true, true, false])
+  })
+
+  it('clears a position once it is solved first try, and moves a repeated miss to the back', () => {
+    const waiting = { ...fresh, again: ['a:1', 'a:2'] }
+    expect(withResult(waiting, 'a:1', true).again).toEqual(['a:2'])
+    expect(withResult(waiting, 'a:1', false).again).toEqual(['a:2', 'a:1'])
   })
 })

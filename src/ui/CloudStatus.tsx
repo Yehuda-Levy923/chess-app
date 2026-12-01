@@ -39,16 +39,15 @@ export function CloudStatus({ depth }: { depth: number }) {
           )}
         </>
       ) : sent ? (
-        <p className="dim">Sent to GitHub. Waiting for the run to start…</p>
+        <p className="dim">Sent to GitHub, waiting for the run to start</p>
       ) : syncing ? (
-        <p className="dim">Fetching finished reviews from GitHub…</p>
+        <p className="dim">Fetching finished reviews from GitHub</p>
       ) : unreviewed > 0 ? (
         <div className="cloud-send">
           <p>
-            <span className="num">{unreviewed.toLocaleString()}</span> {unreviewed === 1 ? 'game has' : 'games have'} no review. GitHub can review them while your
-            computer is off.
+            <span className="num">{unreviewed.toLocaleString()}</span> {unreviewed === 1 ? 'game' : 'games'} not reviewed yet
           </p>
-          <button className="btn btn-primary" onClick={() => void cloud.reviewAll(depth)}>
+          <button className="btn" onClick={() => void cloud.reviewAll(depth)} title="GitHub reviews them while this computer is off">
             Review {unreviewed === 1 ? 'it' : 'them'} on GitHub
           </button>
         </div>

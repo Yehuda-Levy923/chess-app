@@ -7,6 +7,8 @@ import './EngineLines.css'
 
 type Props = {
   live: Live | null
+  /** The lines are kept out of sight: a move is being asked for, and they would answer it */
+  covered?: boolean
   enabled: boolean
   onToggle: (on: boolean) => void
   /** Plays the line up to and including move `upTo` (0-based) */
@@ -14,21 +16,24 @@ type Props = {
 }
 
 // Memoised, and the lines are turned into notation once per engine update rather than on every render.
-export const EngineLines = memo(function EngineLines({ live, enabled, onToggle, onPlayLine }: Props) {
+export const EngineLines = memo(function EngineLines({ live: latest, covered, enabled, onToggle, onPlayLine }: Props) {
+  const live = covered ? null : latest
   const sans = useMemo(() => (live ? live.lines.map((line) => pvToSan(live.fen, line.pv)) : []), [live])
   const status = !enabled
     ? 'Off'
-    : live?.over
-      ? live.over.kind === 'over' && live.over.result === '1/2-1/2'
-        ? 'Stalemate'
-        : 'Checkmate'
-      : live?.error
-        ? 'Engine stopped'
-        : live?.depth
-          ? live.done
-            ? `Depth ${live.depth}`
-            : `Depth ${live.depth}, searching ${live.searching ?? 0} of ${LIVE_DEPTH}`
-          : 'Starting'
+    : covered
+      ? 'Covered until the answer'
+      : live?.over
+        ? live.over.kind === 'over' && live.over.result === '1/2-1/2'
+          ? 'Stalemate'
+          : 'Checkmate'
+        : live?.error
+          ? 'Engine stopped'
+          : live?.depth
+            ? live.done
+              ? `Depth ${live.depth}`
+              : `Depth ${live.depth} of ${LIVE_DEPTH}`
+            : 'Starting'
 
   return (
     <section className="engine" aria-label="Engine lines">
@@ -46,6 +51,8 @@ export const EngineLines = memo(function EngineLines({ live, enabled, onToggle, 
           </span>
         )}
       </header>
+      {/* A finished game keeps the lines' room, so the moves under them don't jump. */}
+      {enabled && live?.over && <p className="engine-lines engine-over">{live.over.kind === 'over' && live.over.result !== '1/2-1/2' ? `${live.over.result === '1-0' ? 'White' : 'Black'} has won.` : 'The game is drawn.'}</p>}
       {enabled && !live?.over && (
         <ol className="engine-lines">
           {Array.from({ length: LIVE_LINES }, (_, i) => {

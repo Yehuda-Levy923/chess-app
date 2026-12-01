@@ -1,0 +1,294 @@
+/* The landscape of a game: White's ground in boxwood, Black's in ebony, and
+   the two clocks running down under it on the same moves. */
+
+.graph {
+  user-select: none;
+}
+
+/* Phase names stand above the ground they cover, clear of the marks on it. */
+.graph-phases {
+  position: relative;
+  height: 15px;
+  overflow: hidden;
+}
+
+.graph-phase {
+  position: absolute;
+  bottom: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.graph-phase + .graph-phase {
+  padding-left: 5px;
+  border-left: 1px solid var(--graph-mid);
+}
+
+.graph-plot {
+  position: relative;
+  cursor: ew-resize;
+  touch-action: none;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--rule-strong);
+}
+
+.graph.still .graph-plot {
+  cursor: default;
+  touch-action: auto;
+}
+
+.graph-eval {
+  position: relative;
+  height: 112px;
+}
+
+.graph svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.graph-eval svg {
+  border-radius: 3px;
+}
+
+.graph-plot.timed .graph-eval svg {
+  border-radius: 3px 3px 0 0;
+}
+
+/* The clocks: each side's time left as a line running down to nothing, on the
+   landscape's middle tone so the boxwood line and the ebony one both stand off
+   it. The red band along the foot is where a clock is nearly out, and the
+   reading at the current move is printed on each line. */
+.graph-clocks {
+  position: relative;
+  height: 56px;
+  border-top: 1px solid var(--rule-strong);
+  border-radius: 0 0 3px 3px;
+  background: var(--graph-mid);
+  overflow: hidden;
+}
+
+.graph-plot.clocks-only .graph-clocks {
+  height: 72px;
+  border-top: 0;
+  border-radius: 3px;
+}
+
+.graph-clock-line {
+  fill: none;
+  stroke-linejoin: round;
+}
+
+.graph-clock-line.white {
+  stroke: var(--graph-white);
+  stroke-width: 2.5;
+}
+
+.graph-clock-line.black {
+  stroke: var(--graph-black);
+  stroke-width: 2.5;
+}
+
+.graph-clock-zone {
+  fill: var(--flag);
+  opacity: 0.38;
+}
+
+.graph-clock-low {
+  stroke: var(--flag);
+  stroke-width: 1.5;
+}
+
+.graph-reading {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--surface-sunk);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 15px;
+  white-space: nowrap;
+  transform: translateY(-50%);
+  transition: left 90ms ease-out, top 90ms ease-out;
+  pointer-events: none;
+}
+
+.graph-reading.left {
+  margin-left: -6px;
+  transform: translate(-100%, -50%);
+}
+
+.graph-reading.low {
+  color: var(--flag);
+}
+
+.graph-reading i,
+.graph-tip-clocks i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+}
+
+.graph-reading.white i,
+.graph-tip-clocks i.white {
+  background: var(--graph-white);
+}
+
+.graph-reading.black i,
+.graph-tip-clocks i.black {
+  background: var(--graph-black);
+  box-shadow: 0 0 0 1px var(--ink-2);
+}
+
+/* A drill's result, written on the game where it was earned. */
+.graph-stamp {
+  position: absolute;
+  bottom: 3px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 18px;
+  border-radius: 2px;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  transform: translateX(-50%);
+}
+
+.graph-stamp.won {
+  background: var(--dial);
+  color: var(--dial-ink);
+}
+
+.graph-stamp.lost {
+  background: var(--graph-black);
+  color: var(--ink-2);
+  box-shadow: 0 0 0 1px var(--ink-3);
+}
+
+.graph-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.graph-mark {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  line-height: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--graph-black), 0 1px 3px rgb(0 0 0 / 0.5);
+}
+
+/* The mark you're standing on is drawn a little larger. */
+.graph-mark.on {
+  z-index: 2;
+}
+
+/* The game from here on, covered while a move is being asked for. */
+.graph-cover {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  border-radius: 0 3px 3px 0;
+  background: var(--surface-sunk);
+  pointer-events: none;
+}
+
+/* Now: a brass line through the game and its clocks, and the move it stands on, under the axis. */
+.graph-now,
+.graph-hover,
+.graph-pin {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  pointer-events: none;
+}
+
+.graph-now {
+  background: var(--brass);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35);
+  transition: left 90ms ease-out;
+}
+
+.graph-hover {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  margin-left: 0;
+  background: #fff;
+  opacity: 0.6;
+  mix-blend-mode: difference;
+}
+
+.graph-pin {
+  background: var(--flag);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35);
+}
+
+.graph-axis {
+  position: relative;
+  height: 22px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.graph-axis > span {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.graph-axis .graph-axis-now {
+  top: 2px;
+  z-index: 1;
+  padding: 1px 7px;
+  border-radius: 3px;
+  background: var(--brass);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+  transition: left 90ms ease-out;
+}
+
+/* The readout for the move under the pointer sits on the axis, clear of the phase names. */
+.graph-tip {
+  position: absolute;
+  top: calc(100% + 1px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 4px 8px;
+  background: var(--surface-sunk);
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  font-size: 12.5px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.graph-tip-clocks {
+  margin-left: 8px;
+  color: var(--ink-2);
+}
+
+.graph-tip-clocks i {
+  margin: 0 4px 0 7px;
+}

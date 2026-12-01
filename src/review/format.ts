@@ -9,6 +9,13 @@ export function formatScore(score: Score): string {
   return `${pawns > 0 ? '+' : ''}${pawns.toFixed(1)}`
 }
 
+/** A score from `color`'s side of the board: "+1.8" is good for them whichever colour they have. */
+export function formatScoreFor(score: Score, color: 'w' | 'b'): string {
+  if (color === 'w' || score.kind === 'over') return formatScore(score)
+  // `|| 0` keeps a level position from reading "-0.0".
+  return formatScore(score.kind === 'mate' ? { kind: 'mate', mate: -score.mate } : { kind: 'cp', cp: -score.cp || 0 })
+}
+
 export function uciToSan(fen: string, uci: string): string | null {
   try {
     const chess = new Chess(fen)

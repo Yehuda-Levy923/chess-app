@@ -187,7 +187,7 @@ function Shell({ username, depth, onUsername, onSettings }: ShellProps) {
           <ReviewScreen game={game} local={local} username={username} depth={depth} startPly={startPly} onBack={() => setGame(null)} />
         </PageBoundary>
       )}
-      {shortcutsOpen && !game && <ShortcutSheet groups={APP_SHORTCUTS} onClose={closeShortcuts} />}
+      {shortcutsOpen && !game && <ShortcutSheet groups={shortcutsFor(view)} onClose={closeShortcuts} />}
       <div className="shell" hidden={!!game}>
         <Sidebar view={view} onView={setView} username={username} rating={username ? rating : null} onSettings={onSettings} />
         <div className="shell-main">
@@ -226,6 +226,21 @@ function Shell({ username, depth, onUsername, onSettings }: ShellProps) {
   )
 }
 
+/** The sheet with the keys of the page in view first, where they are looked for. */
+function shortcutsFor(view: View): [string, Shortcut[]][] {
+  const own = PAGE_SHORTCUTS[view] ?? []
+  return [...APP_SHORTCUTS.filter(([name]) => own.includes(name)), ...APP_SHORTCUTS.filter(([name]) => !own.includes(name))]
+}
+
+const PAGE_SHORTCUTS: Partial<Record<View, string[]>> = {
+  home: ['Home'],
+  games: ['Games'],
+  practice: ['Practice'],
+  insights: ['Insights', 'Opening tree'],
+  play: ['Play'],
+  analysis: ['Analysis'],
+}
+
 // Every page's keys on one sheet; a review opens its own list with "?".
 const APP_SHORTCUTS: [string, Shortcut[]][] = [
   [
@@ -241,6 +256,13 @@ const APP_SHORTCUTS: [string, Shortcut[]][] = [
     [
       [['←', '→'], 'Back or forward a move'],
       [['Home', 'End'], 'Start or end of the game'],
+    ],
+  ],
+  [
+    'Home',
+    [
+      [['↑', '↓'], 'Previous or next of the latest games'],
+      [['Enter'], 'Open the game on the board'],
     ],
   ],
   [
@@ -270,6 +292,21 @@ const APP_SHORTCUTS: [string, Shortcut[]][] = [
       [['H'], 'Hint: mark the piece to move'],
       [['S'], 'Show the answer'],
       [['Space'], 'Next position, once solved'],
+    ],
+  ],
+  [
+    'Play',
+    [
+      [['H'], 'Hint: the piece first, then the move'],
+      [['Ctrl', 'Z'], 'Take back, or play on after resigning'],
+    ],
+  ],
+  [
+    'Analysis',
+    [
+      [['Ctrl', 'V'], 'Put a copied FEN or PGN on the board'],
+      [['Ctrl', 'Z'], 'Undo a move, a paste or a deleted line'],
+      [['F'], 'Flip the board'],
     ],
   ],
 ]

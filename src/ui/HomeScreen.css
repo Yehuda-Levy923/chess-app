@@ -1,6 +1,6 @@
 .home {
   max-width: 1360px;
-  padding: 32px 40px 64px;
+  padding: 26px 40px 24px;
 }
 
 .home-head {
@@ -9,8 +9,93 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 16px 32px;
-  padding-bottom: 20px;
+  padding-bottom: 16px;
   border-bottom: 1px solid var(--rule-strong);
+}
+
+/* The headline is the finding; the date and what's new since the last visit sit under it. */
+.home-lead {
+  flex: 1 1 520px;
+  min-width: 0;
+}
+
+.home-lead .page-title {
+  max-width: 22em;
+  font-size: 34px;
+  line-height: 1.02;
+}
+
+.home-today {
+  margin: 8px 0 0;
+  font-family: var(--font-book);
+  font-size: 14px;
+  color: var(--ink-3);
+}
+
+/* Sentences are set in the book face, as the coach's notes are; figures and names stay in the instrument's. */
+.home-prose {
+  font-family: var(--font-book);
+  font-size: 15px;
+  color: var(--ink-2);
+}
+
+.home-prose .num {
+  font-family: var(--font);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* A block that is one line: what there is to say on the left, the way into it on the right. */
+.home-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 36px;
+}
+
+.home-row p {
+  margin: 0;
+}
+
+.home-row .btn {
+  flex: none;
+}
+
+.home-links {
+  display: flex;
+  flex: none;
+  gap: 14px;
+  font-size: 14px;
+}
+
+/* The latest games as a scoresheet whose lines never move: its head, its lines, then what else there is. */
+.home-sheet-head,
+.home-game {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 46px 58px;
+  align-items: center;
+}
+
+.home-sheet-head {
+  grid-template-columns: 28px minmax(0, 1fr) 200px 62px 46px 58px;
+  padding: 0 8px 4px;
+  border-bottom: 1px solid var(--rule-strong);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.home-sheet-head .r {
+  text-align: right;
+}
+
+.home-sheet-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 8px 0;
+  font-size: 13.5px;
 }
 
 .home-rating {
@@ -55,10 +140,11 @@
 
 .home-grid {
   display: grid;
-  grid-template-columns: minmax(0, min(calc(100vh - 230px), 620px)) minmax(320px, 1fr);
+  /* The board and its landscape together fit the window under the headline. */
+  grid-template-columns: minmax(0, min(calc(100vh - 372px), 620px)) minmax(320px, 1fr);
   gap: 48px;
   align-items: start;
-  margin-top: 28px;
+  margin-top: 20px;
 }
 
 .home-board {
@@ -71,7 +157,8 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  margin-top: 14px;
+  /* Room for a two-line title, the clock line and the game's line, whichever of them a game has. */
+  min-height: 108px;
 }
 
 .home-board-text p {
@@ -79,12 +166,23 @@
 }
 
 .home-board-title {
+  /* Always two lines' room and never a third, so no title moves what is under it. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-height: 2.2em;
   overflow-wrap: anywhere;
   font-family: var(--font-display);
   font-size: 26px;
   font-weight: 700;
   font-stretch: 80%;
   line-height: 1.1;
+}
+
+.home-scramble {
+  color: var(--brass);
+  font-weight: 600;
 }
 
 .home-open {
@@ -101,9 +199,14 @@
 }
 
 .home-block {
-  padding: 0 0 22px;
-  margin-bottom: 22px;
+  padding: 0 0 12px;
+  margin-bottom: 12px;
   border-bottom: 1px solid var(--rule);
+}
+
+.home-block:last-child {
+  padding-bottom: 0;
+  margin-bottom: 0;
 }
 
 .home-block:last-child {
@@ -139,7 +242,35 @@
 }
 
 .home-finding .perfbar {
-  margin-top: 8px;
+  margin-top: 10px;
+}
+
+.home-finding-cost {
+  margin: 8px 0 0 !important;
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+
+/* Figures side by side under their labels. */
+.home-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  margin: 0;
+}
+
+.home-figures dt {
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.home-figures dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  font-stretch: 78%;
+  line-height: 1.1;
 }
 
 .home-actions {
@@ -207,10 +338,17 @@
   padding: 0;
 }
 
+/* The recent games as lines of a scoresheet: result, opponent, when, accuracy. */
+.home-games-head {
+  padding: 0 8px 3px;
+  border-bottom: 1px solid var(--rule-strong);
+  font-size: 12px;
+  color: var(--ink-3);
+  text-align: right;
+}
+
 .home-game {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  padding-right: 8px;
   border-bottom: 1px solid var(--rule);
 }
 
@@ -219,56 +357,120 @@
 }
 
 .home-game-main {
-  flex: 1;
-  display: flex;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 190px 62px;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
-  padding: 6px 8px;
+  height: 38px;
+  padding: 0 0 0 8px;
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
+  font-size: 14.5px;
   text-align: left;
   cursor: pointer;
   transition: background-color 100ms;
 }
 
-.home-game-main .miniboard {
-  width: 44px;
-  height: 44px;
-  flex: none;
-}
-
-.home-game-main:hover,
-.home-game.on .home-game-main {
+.home-game-main:hover {
   background: var(--select);
 }
 
-.home-game-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  font-size: 14px;
+/* The game on the board: its line inverted to ivory, like the page you're on. */
+.home-game.on {
+  background: var(--dial);
+  color: var(--dial-ink);
 }
 
-.home-game-text > span {
+.home-game.on .home-game-main:hover {
+  background: none;
+}
+
+.home-game.on .dim,
+.home-game.on .home-game-solve {
+  color: inherit;
+  opacity: 0.75;
+}
+
+.home-game-solve {
+  justify-self: end;
+  min-width: 30px;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 14px;
+  text-align: right;
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+
+button.home-game-solve {
+  cursor: pointer;
+}
+
+button.home-game-solve:hover {
+  color: var(--ink);
+  text-decoration-color: var(--brass);
+}
+
+.home-game-opp {
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.home-game-text .dim {
-  font-size: 12.5px;
+.home-game-opp .dim {
+  font-weight: 400;
+}
+
+.home-game-when {
+  font-size: 13px;
+  white-space: nowrap;
 }
 
 .home-game-acc {
-  margin-left: auto;
   font-weight: 600;
+  text-align: right;
 }
 
-.home-game-action {
-  flex: none;
+/* The game's landscape in its line: ebony, with boxwood for White's share. */
+.mini-land {
+  display: block;
+  width: 190px;
+  height: 26px;
+  border-radius: 2px;
+  background: var(--graph-black);
+}
+
+.mini-land path {
+  fill: var(--graph-white);
+}
+
+.mini-land line {
+  stroke: var(--graph-mid);
+  stroke-width: 1;
+}
+
+.mini-land line.low {
+  stroke: var(--flag);
+  stroke-width: 2;
+}
+
+.mini-land.none {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+
+.mini-land.none line {
+  stroke: var(--rule);
 }
 
 /* First run */
@@ -341,13 +543,70 @@
   }
 }
 
-/* GitHub reviews, at the top of "Not reviewed yet". */
+@media (max-width: 700px) {
+  .home {
+    padding: 14px 12px 32px;
+  }
+
+  .home-head {
+    gap: 10px;
+    padding-bottom: 12px;
+  }
+
+  .home-lead .page-title {
+    font-size: 26px;
+  }
+
+  .home-rating-value {
+    font-size: 36px;
+  }
+
+  .home-rating .sparkline {
+    display: none;
+  }
+
+  .home-grid {
+    gap: 24px;
+    margin-top: 16px;
+  }
+
+  .home-game-main,
+  .home-actions .btn,
+  .home-game-action,
+  .cloud-send .btn {
+    height: 44px;
+  }
+
+  .home-game-when {
+    display: none;
+  }
+
+  .form-cell {
+    flex: 1;
+    max-width: 24px;
+    height: 32px;
+  }
+}
+
+/* GitHub reviews, above the recent games. One line high whatever it says, so the list under it stays put. */
 .cloud {
-  margin-bottom: 10px;
+  min-height: 38px;
+  margin-bottom: 6px;
 }
 
 .cloud p {
   margin: 0 0 8px;
+}
+
+.cloud-send {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cloud-send p {
+  margin: 0;
 }
 
 .cloud .progress {
@@ -355,7 +614,7 @@
 }
 
 .cloud-send .btn {
-  margin-bottom: 6px;
+  height: 32px;
 }
 
 .cloud-error {

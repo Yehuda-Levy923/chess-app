@@ -26,6 +26,24 @@ export function timeSpent(clocks: number[], ply: number, tc: string): number | n
   return Math.max(0, before - after + control.increment)
 }
 
+/** Under this share of its starting time a clock counts as nearly out, the line the clock finding draws. */
+export const LOW_CLOCK = 0.05
+
+/**
+ * Both clocks at every ply from 0 (the start) on. A side's clock only changes
+ * on its own move, so between them it keeps its last reading.
+ */
+export function clockSeries(clocks: number[], base: number): { white: number[]; black: number[] } {
+  const white = [base]
+  const black = [base]
+  clocks.forEach((seconds, i) => {
+    const whiteMoved = i % 2 === 0
+    white.push(whiteMoved ? seconds : white[i])
+    black.push(whiteMoved ? black[i] : seconds)
+  })
+  return { white, black }
+}
+
 /** "2:59", "0:09.4" under ten seconds, "1:02:00" past an hour. */
 export function formatClock(seconds: number): string {
   const s = Math.max(0, seconds)

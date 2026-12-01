@@ -1030,11 +1030,52 @@ button.kpi-value:hover {
 
 .finding {
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr) auto;
-  gap: 14px;
-  align-items: start;
-  padding: 14px 0;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 12px 0;
   border-bottom: 1px solid var(--rule);
+}
+
+/* What the finding is about, drawn as itself. */
+.finding-object {
+  display: block;
+  width: 64px;
+  height: 64px;
+}
+
+.finding-object .miniboard {
+  display: block;
+  width: 64px;
+  height: 64px;
+}
+
+/* The two clock faces of the time-trouble finding: ivory for the games won, the frame's blue for the ones flagged. */
+.finding-clocks {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+}
+
+.mini-face {
+  display: grid;
+  place-items: center;
+  height: 28px;
+  border-radius: 2px;
+  background: var(--surface-sunk);
+  box-shadow: inset 0 0 0 1px var(--rule-strong);
+  color: var(--flag);
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  font-stretch: 80%;
+}
+
+.mini-face.won {
+  background: var(--dial);
+  box-shadow: none;
+  color: var(--dial-ink);
 }
 
 .finding:first-child {
@@ -1045,6 +1086,7 @@ button.kpi-value:hover {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+  gap: 4px;
 }
 
 .finding-cost .num {
@@ -1077,12 +1119,27 @@ button.kpi-value:hover {
 }
 
 .finding-games {
-  height: 30px;
   font-size: 13px;
+  white-space: nowrap;
 }
 
 .findings.quiet .finding {
-  padding: 10px 0;
+  padding: 8px 0;
+}
+
+.findings.quiet .finding-object,
+.findings.quiet .finding-object .miniboard {
+  width: 44px;
+  height: 44px;
+}
+
+.findings.quiet .finding {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+}
+
+.findings.quiet .mini-face {
+  height: 20px;
+  font-size: 13px;
 }
 
 .findings.quiet .finding-cost .num,
@@ -1764,4 +1821,174 @@ button.kpi-value:hover {
   margin: 0;
   font-weight: 600;
   text-align: right;
+}
+
+/* Clock: the two clocks at the move that separates wins from time losses, and the run-down they come from. */
+.insights-col .clock {
+  max-width: 520px;
+  margin-top: 6px;
+  border-radius: 6px;
+}
+
+.insights-col .clock-info {
+  height: auto;
+  min-height: 22px;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.rundown {
+  display: block;
+  width: 100%;
+  max-width: 520px;
+  margin-top: 14px;
+}
+
+.rundown-axis {
+  stroke: var(--rule-strong);
+  stroke-width: 1;
+}
+
+.rundown-grid {
+  stroke: var(--rule);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+}
+
+.rundown-tick {
+  fill: var(--ink-3);
+  font-size: 11px;
+}
+
+/* The move the two clock faces are read at. */
+.rundown-grid.on {
+  stroke: var(--brass);
+  stroke-dasharray: none;
+}
+
+.rundown-tick.on {
+  fill: var(--ink);
+  font-weight: 700;
+}
+
+.rundown-hit {
+  fill: transparent;
+  cursor: pointer;
+  outline: none;
+}
+
+.rundown-hit:focus-visible {
+  stroke: var(--brass);
+  stroke-width: 1;
+}
+
+.rundown-line {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+.rundown-line.won {
+  stroke: var(--graph-white);
+}
+
+.rundown-line.flagged {
+  stroke: var(--flag);
+}
+
+.rundown-dot.won {
+  fill: var(--graph-white);
+}
+
+.rundown-dot.flagged {
+  fill: var(--flag);
+}
+
+.rundown-target {
+  fill: none;
+  stroke: var(--brass);
+  stroke-width: 2.5;
+}
+
+.rundown-value {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.rundown-value.won,
+.rundown-name.won {
+  fill: var(--graph-white);
+}
+
+.rundown-value.flagged,
+.rundown-name.flagged {
+  fill: var(--flag);
+}
+
+.rundown-name {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Phones: choices and sections wrap onto rows, so none is off the side of the screen. */
+@media (max-width: 700px) {
+  .filter-row {
+    flex-wrap: wrap;
+  }
+
+  .filter-opt {
+    height: 44px;
+  }
+
+  .insights-index {
+    position: static;
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  .insights-index-group {
+    flex-wrap: wrap;
+    gap: 0 16px;
+  }
+
+  .insights-index-group + .insights-index-group {
+    flex-basis: 100%;
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+    border-top: 1px solid var(--rule);
+  }
+
+  .insights-panel .tabs button {
+    height: 44px;
+  }
+}
+
+/* The opening tree's table gives way before the page does: on a window too
+   narrow for every column, the bar that repeats "vs ratings" goes first, and
+   whatever still doesn't fit scrolls inside the table's own frame. */
+.tree-table {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+@media (max-width: 1700px) {
+  .tree-rows .bar-cell {
+    display: none;
+  }
+
+  .openings {
+    grid-template-columns: 270px minmax(0, 1fr);
+  }
+
+  .openings .tree {
+    grid-template-columns: clamp(340px, 28vw, 560px) minmax(0, 1fr);
+  }
+}
+
+/* An opening's name is the row's label, so it wraps rather than being cut. */
+.opening-row .opening-name {
+  white-space: normal;
+  line-height: 1.15;
 }

@@ -1,93 +1,119 @@
-/* Both players' figures side by side, divided by a hairline. */
+/* A tournament clock: one lacquer case, two faces. The face whose clock is
+   running is lit; the other waits dark. */
 
 .clock {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  border-bottom: 1px solid var(--rule);
+  gap: 10px;
+  padding: 10px 12px 8px;
+  background: var(--case);
+  box-shadow: inset 0 1px 0 var(--case-hi), inset 0 -1px 0 rgb(0 0 0 / 0.35);
+  color: var(--case-ink);
 }
 
 .clock-half {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 12px 18px 12px;
-}
-
-.clock-half + .clock-half {
-  border-left: 1px solid var(--rule);
-}
-
-.clock-name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 13.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  color: var(--ink-2);
 }
 
 .clock-info {
   display: flex;
   align-items: baseline;
-  flex-wrap: wrap;
-  gap: 0 10px;
-  margin-top: 4px;
+  gap: 6px;
+  min-width: 0;
+  height: 22px;
+  font-size: 12.5px;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--case-ink) 72%, var(--case));
 }
 
-.clock-row {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin-top: 6px;
+.clock-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 64px;
+  margin-top: 4px;
+  border-radius: 4px;
+  background: var(--surface-sunk);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.5), inset 0 2px 6px rgb(0 0 0 / 0.45);
+  color: color-mix(in srgb, var(--case-ink) 45%, var(--surface-sunk));
+  overflow: hidden;
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out;
+}
+
+.clock-face.running {
+  background: var(--dial);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.35), inset 0 -3px 0 rgb(0 0 0 / 0.08);
+  color: var(--dial-ink);
 }
 
 .clock-time {
   font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: 600;
-  font-stretch: 80%;
-  line-height: 1.1;
-  color: var(--ink-3);
+  font-size: 42px;
+  font-weight: 700;
+  font-stretch: 75%;
+  line-height: 1;
+  letter-spacing: 0.01em;
 }
 
-.clock-half.running .clock-time {
-  color: var(--ink);
+.clock-face.low .clock-time {
+  color: var(--flag);
 }
 
-.clock-time.low {
-  color: var(--tone-blunder) !important;
+/* The flag: up and out of sight while there is time, down in red once it has fallen. */
+.clock-flag {
+  position: absolute;
+  top: 0;
+  right: 9px;
+  width: 9px;
+  height: 0;
+  background: var(--flag);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+  transition: height 120ms ease-out;
 }
 
-.clock-spent {
-  font-size: 12px;
-  color: var(--ink-3);
+.clock-face.flagged .clock-flag {
+  height: 22px;
 }
 
-/* Share of the starting time left: a thin exact bar, no ornament. */
+/* Share of the starting time left, along the foot of the face. */
 .clock-left {
-  display: block;
-  height: 3px;
-  margin-top: 6px;
-  border-radius: 1px;
-  background: var(--rule);
-  overflow: hidden;
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 4px;
+  background: rgb(0 0 0 / 0.28);
 }
 
 .clock-left span {
   display: block;
   height: 100%;
-  background: var(--ink-3);
+  background: currentColor;
+  opacity: 0.75;
   transition: width 120ms ease-out;
 }
 
-.clock-half.running .clock-left span {
-  background: var(--ink);
+.clock-face.low .clock-left span {
+  background: var(--flag);
+  opacity: 1;
+}
+
+.clock-spent {
+  height: 18px;
+  margin-top: 3px;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--case-ink) 62%, var(--case));
 }
 
 @media (max-width: 520px) {
-  .clock-half {
-    padding: 10px 12px;
+  .clock {
+    gap: 8px;
+    padding: 8px 10px 6px;
+  }
+
+  .clock-time {
+    font-size: 36px;
   }
 }

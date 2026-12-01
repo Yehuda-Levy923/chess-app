@@ -21,6 +21,16 @@ type Props = {
 
 type Sort = 'games' | 'cost'
 
+type Saved = { side?: Side; sort?: Sort; path?: string[]; selected?: string | null }
+
+function saved(): Saved {
+  try {
+    return JSON.parse(localStorage.getItem('insightsOpenings') ?? '{}') as Saved
+  } catch {
+    return {}
+  }
+}
+
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`
 const signed = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)}`
 
@@ -32,11 +42,22 @@ export function InsightsOpenings({ games, filterSide, onDrill, focus = null, sum
     const as = (s: Side) => games.filter((g) => g.family === focus && g.side === s).length
     return as('white') >= as('black') ? 'white' : 'black'
   }
-  const [localSide, setLocalSide] = useState<Side>(() => (focus ? focusSide() : busier))
+  // Where the tree was left, unless this visit came for one opening.
+  const was = useMemo(() => (focus ? {} : saved()), [focus])
+  const [localSide, setLocalSide] = useState<Side>(() => (focus ? focusSide() : (was.side ?? busier)))
   const side = filterSide ?? localSide
-  const [sort, setSort] = useState<Sort>('games')
-  const [path, setPath] = useState<string[]>(() => (focus ? typicalLine(games.filter((g) => g.family === focus && g.side === (filterSide ?? focusSide()))) : []))
-  const [selected, setSelected] = useState<string | null>(focus)
+  const [sort, setSort] = useState<Sort>(was.sort ?? 'games')
+  // A saved line belongs to the colour it was walked with.
+  const resumes = !was.side || was.side === side
+  const [path, setPath] = useState<string[]>(() => (focus ? typicalLine(games.filter((g) => g.family === focus && g.side === (filterSide ?? focusSide()))) : resumes ? (was.path ?? []) : []))
+  const [selected, setSelected] = useState<string | null>(focus ?? (resumes ? (was.selected ?? null) : null))
+  useEffect(() => {
+    try {
+      localStorage.setItem('insightsOpenings', JSON.stringify({ side, sort, path, selected }))
+    } catch {
+      // ignore
+    }
+  }, [side, sort, path, selected])
   useEffect(() => {
     if (focus) document.querySelector('.opening-row.on')?.scrollIntoView({ block: 'nearest' })
   }, [focus])

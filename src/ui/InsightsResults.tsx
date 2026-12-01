@@ -3,11 +3,19 @@ import type { GameFacts } from '../insights/facts'
 import { endgameResults, highlights } from '../insights/highlights'
 import { shortDate } from './gameText'
 import { RATING_GAP_BUCKETS } from '../insights/stats'
+import { byTitle, type Titles } from '../insights/titles'
 import type { Drill } from './GamesDrawer'
 import { PerfRows } from './PerfRows'
 import { ConvertDefend } from './technique'
 
-type Props = { games: GameFacts[]; reviewed: ReviewedGame[]; onDrill: (d: Drill) => void }
+type Props = {
+  games: GameFacts[]
+  reviewed: ReviewedGame[]
+  /** chess.com's titled players; null until they are read */
+  titles: Titles | null
+  titlesFailed: boolean
+  onDrill: (d: Drill) => void
+}
 
 const ENDING: Record<string, string> = {
   checkmated: 'Checkmate',
@@ -25,7 +33,8 @@ const ENDING: Record<string, string> = {
 const DECISIVE = ['checkmated', 'resigned', 'timeout', 'abandoned']
 
 /** How games finish, and how you do against stronger players, as each colour and by when the game was decided. */
-export function InsightsResults({ games, reviewed, onDrill }: Props) {
+export function InsightsResults({ games, reviewed, titles, titlesFailed, onDrill }: Props) {
+  const titled = titles ? byTitle(games, titles) : []
   const decisive = DECISIVE.map((how) => ({
     how,
     won: games.filter((g) => g.outcome === 'won' && g.how === how),
@@ -127,6 +136,16 @@ export function InsightsResults({ games, reviewed, onDrill }: Props) {
             }),
           }))}
         />
+
+        {/* The title each opponent holds today, which may be newer than the game. */}
+        <h2>Against titled players</h2>
+        {!titles ? (
+          <p className="dim">{titlesFailed ? 'chess.com’s lists of titled players couldn’t be read.' : 'Reading chess.com’s lists of titled players'}</p>
+        ) : titled.length === 0 ? (
+          <p className="dim">None in this filter.</p>
+        ) : (
+          <PerfRows onDrill={onDrill} drillTitle={(g) => `Against ${g.label}s`} groups={titled.map((t) => ({ key: t.title, label: t.title, facts: t.games }))} />
+        )}
 
         <h2>By colour</h2>
         <PerfRows

@@ -1,8 +1,13 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChessComGame } from '../chesscom/api'
 import { movesFromPgn } from '../review/buildReview'
+import { loadReview } from '../review/cache'
+import { phaseStarts } from '../review/phases'
+import type { Review } from '../review/types'
 import { labelAt, type GameSummary } from '../review/summary'
+import { EvalGraph } from './EvalGraph'
 import { GameBoard } from './GameBoard'
+import { clocksFromPgn, parseTimeControl } from './gameInfo'
 import { IconFirst, IconLast, IconNext, IconPrev } from './icons'
 import { useBoardKeys } from './keys'
 import { playMove } from './sound'
@@ -17,7 +22,12 @@ type Props = {
   summary?: GameSummary
 }
 
-/** A game you can step through with ← and → without opening the full review. Starts on the final position. */
+/**
+ * A game you can step through with ← and → without opening the full review.
+ * A reviewed game is held by its landscape: drag along it to replay, with both
+ * clocks under it. One not reviewed yet is held by its clocks. Starts on the
+ * final position.
+ */
 export function GameViewer({ game, orientation, summary }: Props) {
   const moves = useMemo(() => {
     try {
@@ -28,6 +38,25 @@ export function GameViewer({ game, orientation, summary }: Props) {
   }, [game.pgn])
   const [ply, setPly] = useState(moves.length)
   const ref = useRef<HTMLDivElement>(null)
+
+  const [review, setReview] = useState<Review | null>(null)
+  const depth = summary?.depth
+  useEffect(() => {
+    if (depth === undefined) return
+    let live = true
+    loadReview(game.uuid, depth).then((r) => live && setReview(r ?? null))
+    return () => {
+      live = false
+    }
+  }, [game.uuid, depth])
+  const clocks = useMemo(() => clocksFromPgn(game.pgn), [game.pgn])
+  const phases = useMemo(() => (review ? phaseStarts(review) : undefined), [review])
+  // A cached review from before a move was added or dropped wouldn't line up with the board.
+  const graphed = review?.moves.length === moves.length ? review : null
+  const base = parseTimeControl(game.timeControl)?.base ?? null
+  // A game not reviewed yet still has its clocks, so it is held by those alone.
+  const clocksOnly = !summary && clocks.length > 0 && base !== null
+  const held = graphed !== null || clocksOnly
 
   const go = (p: number) => setPly(Math.max(0, Math.min(moves.length, p)))
   const forward = () => {
@@ -49,7 +78,15 @@ export function GameViewer({ game, orientation, summary }: Props) {
         lastMove={move ? [move.from, move.to] : null}
         mark={move && label ? { square: move.to, label } : null}
       />
-      <div className="viewer-bar">
+      {/* The landscape's room is kept while a review loads, so the page doesn't jump when it arrives. */}
+      {graphed ? (
+        <EvalGraph review={graphed} ply={ply} onPly={go} phases={phases} clocks={clocks} base={base} />
+      ) : clocksOnly ? (
+        <EvalGraph review={null} count={moves.length} ply={ply} onPly={go} clocks={clocks} base={base} />
+      ) : (
+        summary && <div className="viewer-graph-wait" />
+      )}
+      <div className={`viewer-bar ${held ? 'with-graph' : ''}`}>
         <button className="btn nav-step" onClick={() => go(0)} disabled={ply === 0} title="First move (Home)" aria-label="First move">
           <IconFirst size={16} />
         </button>

@@ -1,6 +1,11 @@
+/* The page fills the window: the sheet scrolls in its own frame, so the
+   filters, the career strip and the board never leave. */
 .games-page {
-  max-width: 1360px;
-  padding: 32px 40px 64px;
+  display: flex;
+  flex-direction: column;
+  max-width: 1480px;
+  height: 100vh;
+  padding: 24px 40px 20px;
 }
 
 .games-head {
@@ -23,15 +28,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 8px 22px;
-  margin-top: 20px;
-  padding-bottom: 18px;
+  gap: 6px 22px;
+  margin-top: 14px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--rule-strong);
 }
 
-.games-search input,
-.games-search select {
-  height: 38px;
+.games-search input {
+  height: 36px;
   padding: 0 10px;
   border: 1px solid var(--rule-strong);
   border-radius: 2px;
@@ -39,42 +43,293 @@
   font-size: 14px;
 }
 
-.games-search input:focus,
-.games-search select:focus {
+.games-search input:focus {
   outline: none;
-  border-color: var(--ink-2);
+  border-color: var(--brass);
 }
 
 .search-text {
-  flex: 1 1 260px;
+  flex: 0 1 240px;
   min-width: 0;
 }
 
-.games-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
-  gap: 48px;
-  align-items: start;
+.games-page > .progress {
+  margin-top: 24px;
 }
 
-.games-list .progress {
-  margin-top: 24px;
+.games-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(calc(100vh - 420px), 400px);
+  gap: 36px;
+  margin-top: 14px;
+}
+
+.games-ledger {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
 
 .games-none {
-  margin-top: 20px;
+  margin: 20px 8px;
 }
 
-/* Preview: the game under the cursor, steppable with the arrow keys. */
+/* The career by month. */
+.career {
+  user-select: none;
+}
 
+/* Its ground is the landscape's middle tone, so boxwood wins and ebony losses both stand off it. */
+.career-plot {
+  position: relative;
+  height: 60px;
+  border-radius: 3px;
+  background: var(--graph-mid);
+  box-shadow: 0 0 0 1px var(--rule-strong);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.career-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.career-now {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--brass);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+  transition: left 90ms ease-out;
+}
+
+.career-drawn {
+  fill: color-mix(in srgb, var(--graph-white) 45%, var(--graph-mid));
+}
+
+.career-year {
+  stroke: color-mix(in srgb, var(--graph-black) 45%, transparent);
+  stroke-width: 1;
+}
+
+/* The month under the pointer is read on the axis, under the strip, where it covers nothing. */
+.career-tip {
+  position: absolute;
+  top: calc(100% + 1px);
+  z-index: 3;
+  transform: translateX(-50%);
+  padding: 4px 8px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  background: var(--surface-sunk);
+  font-size: 12.5px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.career-axis {
+  position: relative;
+  height: 18px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.career-axis span {
+  position: absolute;
+  top: 3px;
+  padding-left: 4px;
+  border-left: 1px solid var(--rule-strong);
+  line-height: 1.2;
+}
+
+/* The sheet: one ruled line per game. */
+.scoresheet-head,
+.scoresheet-line button {
+  display: grid;
+  grid-template-columns: 22px minmax(150px, 0.8fr) minmax(0, 1.6fr) 92px 48px 40px;
+  align-items: center;
+  column-gap: 12px;
+  padding: 0 10px;
+}
+
+.scoresheet-head {
+  height: 24px;
+  border-bottom: 1px solid var(--rule-strong);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.scoresheet-head .r,
+.scoresheet-acc {
+  text-align: right;
+}
+
+.scoresheet-frame {
+  --line: 34px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-strong) transparent;
+}
+
+.scoresheet-frame:focus {
+  outline: none;
+}
+
+.scoresheet-lines {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.scoresheet-month,
+.scoresheet-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--line);
+}
+
+.scoresheet-month {
+  display: flex;
+  align-items: flex-end;
+  padding: 0 10px 5px;
+  border-bottom: 1px solid var(--rule-strong);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  font-stretch: 82%;
+  color: var(--brass);
+}
+
+.scoresheet-line button {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  background: none;
+  font-size: 14px;
+  text-align: left;
+}
+
+.scoresheet-line button:hover {
+  background: var(--select);
+}
+
+.scoresheet-line button:active {
+  background: color-mix(in srgb, var(--select) 70%, var(--ink) 8%);
+}
+
+/* The game on the board: its line inverted to ivory. */
+.scoresheet-line.on button {
+  background: var(--dial);
+  color: var(--dial-ink);
+}
+
+.scoresheet-line.on .dim,
+.scoresheet-line.on .scoresheet-opening,
+.scoresheet-line.on .scoresheet-how {
+  color: inherit;
+  opacity: 0.72;
+}
+
+.scoresheet-opp {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.scoresheet-opp .player-swatch {
+  align-self: center;
+}
+
+.scoresheet-opp .dim {
+  flex: none;
+  font-weight: 400;
+}
+
+/* A long name gives way with an ellipsis; the rating beside it is never cut. */
+.scoresheet-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scoresheet-opening,
+.scoresheet-how {
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scoresheet-opening {
+  font-size: 13.5px;
+}
+
+.scoresheet-how {
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.scoresheet-when {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.scoresheet-acc {
+  font-weight: 600;
+}
+
+/* The game picked, on a board with its landscape. */
 .games-preview {
-  position: sticky;
-  top: 24px;
-  margin-top: 24px;
+  min-width: 0;
+}
+
+/* A newly picked game settles in rather than snapping. */
+.games-preview .viewer,
+.games-preview .preview-text {
+  animation: preview-in 140ms ease-out both;
+}
+
+@keyframes preview-in {
+  from {
+    opacity: 0.4;
+  }
+}
+
+/* The result filter's marks are quieter until chosen or pointed at. */
+.filter-opt .score {
+  opacity: 0.6;
+  transition: opacity 120ms;
+}
+
+.filter-opt.on .score,
+.filter-opt:hover .score {
+  opacity: 1;
 }
 
 .preview-text {
-  margin-top: 16px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 10px;
 }
 
 .preview-text p {
@@ -83,152 +338,26 @@
 
 .preview-title {
   font-family: var(--font-display);
-  font-size: 21px;
-  font-weight: 600;
-  margin-bottom: 4px !important;
+  font-size: 22px;
+  font-weight: 700;
+  font-stretch: 80%;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
 }
 
 .preview-open {
-  margin-top: 14px;
-  width: 100%;
+  flex: none;
   height: 44px;
-  justify-content: center;
-  gap: 10px;
-}
-
-.preview-open kbd {
-  opacity: 0.7;
-}
-
-/* List */
-
-.games-list .game-head {
-  margin-top: 18px;
-}
-
-.month h2 {
-  margin: 26px 0 0;
-  padding: 0 10px 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink-2);
-  border-bottom: 1px solid var(--rule-strong);
-}
-
-.game-head,
-.game {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) 84px 52px 52px;
-  column-gap: 14px;
-  align-items: center;
-}
-
-.game-head {
-  padding: 0 10px;
-  font-size: 11px;
-  color: var(--ink-3);
-}
-
-.game-head span:first-child {
-  grid-column: 4;
-  text-align: right;
-}
-
-.game-head span:last-child {
-  grid-column: 5;
-  text-align: right;
-}
-
-.games {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.game {
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--rule);
-  cursor: pointer;
-  transition: background-color 100ms;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 81px;
-}
-
-.game:hover,
-.game.previewed,
-.game:focus-visible {
-  background: var(--select);
-  outline: none;
-}
-
-.game-main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.game-line {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-
-.game-vs {
-  color: var(--ink-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.game-opp {
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.game-sub {
-  font-size: 12.5px;
-  color: var(--ink-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.game-when {
-  display: flex;
-  flex-direction: column;
-  font-size: 12px;
-  color: var(--ink-3);
-  line-height: 1.35;
-}
-
-.game-acc {
-  text-align: right;
-  color: var(--ink-2);
-}
-
-.game-acc.ours {
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.older {
-  margin-top: 20px;
-}
-
-.calibration {
-  margin: 28px 0 0;
-  font-size: 13px;
+  padding: 0 18px;
 }
 
 @media (max-width: 1100px) {
   .games-page {
-    padding: 24px 20px 48px;
+    padding: 20px 20px 16px;
   }
 
   .games-body {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .games-preview {
@@ -236,21 +365,46 @@
   }
 }
 
+/* Phones: taller lines for the thumb, and only what fits: result, opponent, accuracy. */
 @media (max-width: 700px) {
-  .game-head,
-  .game {
-    grid-template-columns: 44px minmax(0, 1fr) 46px 46px;
+  .games-page {
+    /* The app's bar along the bottom takes 64px. */
+    height: calc(100vh - 64px);
+    padding: 12px 12px 0;
   }
 
-  .game-when {
+  .games-search {
+    gap: 2px 14px;
+    margin-top: 8px;
+    padding-bottom: 6px;
+  }
+
+  .search-text {
+    flex: 1 1 100%;
+    height: 44px;
+  }
+
+  .scoresheet-frame {
+    --line: 46px;
+  }
+
+  .scoresheet-head,
+  .scoresheet-line button {
+    grid-template-columns: 22px minmax(0, 1fr) 62px 46px;
+    column-gap: 10px;
+    padding: 0 6px;
+  }
+
+  .scoresheet-opening,
+  .scoresheet-how {
     display: none;
   }
 
-  .game-head span:first-child {
-    grid-column: 3;
+  .career-plot {
+    height: 48px;
   }
 
-  .game-head span:last-child {
-    grid-column: 4;
+  .calibration {
+    display: none;
   }
 }

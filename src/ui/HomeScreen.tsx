@@ -1,21 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChessComGame } from '../chesscom/api'
 import type { GameFacts } from '../insights/facts'
-import { PerfBar, Sparkline } from './charts'
+import { Sparkline } from './charts'
 import { usePageVisible } from './pageVisible'
-import { findings, type RankedFinding } from './findings'
+import type { GameSummary } from '../review/summary'
+import { notForBoard } from './keys'
+import { findings } from './findings'
 import { flare } from './fire'
-import { finalFen, moveCount, openingName } from './gameSummary'
-import { myResult, opponentOf, outcomeText, RESULT_TEXT, shortDate, SCORE_TEXT, sideOf } from './gameText'
+import { moveCount, openingName } from './gameSummary'
+import { clockSeries, clocksFromPgn, formatClock, LOW_CLOCK, parseTimeControl } from './gameInfo'
+import { myResult, opponentOf, RESULT_TEXT, shortDate, SCORE_TEXT, sideOf, verdictText } from './gameText'
 import { GameViewer } from './GameViewer'
 import { GamesDrawer, type Drill } from './GamesDrawer'
 import { useHistory } from './history'
 import { CloudStatus } from './CloudStatus'
 import { useCloud } from './cloud'
-import { MiniBoard } from './MiniBoard'
-import { loadSolved, practicePool } from './practice'
+import { loadProgress, loadSolved, practicePool } from './practice'
 import type { PracticeFocus } from './PracticeScreen'
 import type { View } from './Sidebar'
+import { loadVisit, saveVisit, visitNow, type Seen } from './visit'
 import './HomeScreen.css'
 
 type Props = {
@@ -35,12 +38,36 @@ const signed = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x)}
 /** Where you stand today, your latest game, and the one thing most worth working on. */
 export function HomeScreen({ username, onUsername, onOpen, onView, onPractice, depth }: Props) {
   const { games, facts, summaries, summariesLoaded, summaryById, byUuid, progress, error } = useHistory()
-  const [boardId, setBoardId] = useState<string | null>(null)
+  // The game on the board is the one you last put there.
+  const [boardId, setBoardId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('homeBoard')
+    } catch {
+      return null
+    }
+  })
+  const showGame = (id: string) => {
+    setBoardId(id)
+    try {
+      localStorage.setItem('homeBoard', id)
+    } catch {
+      // ignore
+    }
+  }
   const [drill, setDrill] = useState<Drill | null>(null)
   const me = username.toLowerCase()
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
 
   const rating = useMemo(() => (facts ? ratingNow(facts) : null), [facts])
+
+  // What the latest game and the rating were when you were last here.
+  const [seen, setSeen] = useState<Seen | null>(null)
+  useEffect(() => {
+    if (!facts?.length) return
+    const visit = visitNow(loadVisit(), { latest: facts[0].endTime, rating: rating?.now ?? null }, Date.now())
+    saveVisit(visit)
+    setSeen(visit.base)
+  }, [facts, rating])
 
   // Findings over the last year, so an old habit you've since dropped doesn't top the page.
   const top = useMemo(() => {
@@ -57,6 +84,13 @@ export function HomeScreen({ username, onUsername, onOpen, onView, onPractice, d
   const unsolved = useMemo(() => {
     const solved = loadSolved()
     return pool.filter((p) => !solved.has(p.id)).length
+  }, [pool])
+  // Positions still to solve, by the game they came from.
+  const toSolve = useMemo(() => {
+    const solved = loadSolved()
+    const byGame = new Map<string, number>()
+    for (const p of pool) if (!solved.has(p.id)) byGame.set(p.gameId, (byGame.get(p.gameId) ?? 0) + 1)
+    return byGame
   }, [pool])
   // Your current run of wins; three or more and the fire flares when you open Home.
   const winRun = useMemo(() => {
@@ -78,6 +112,21 @@ export function HomeScreen({ username, onUsername, onOpen, onView, onPractice, d
   }, [visible, winRun, games])
 
   const topPractice = useMemo(() => (top ? pool.filter((p) => top.f.ids.has(p.gameId)).length : 0), [top, pool])
+
+  // Up and down walk the latest games, Enter opens the one on the board.
+  const keys = useRef({ step: (_by: number) => {}, open: () => {} })
+  useEffect(() => {
+    if (!visible) return
+    const onKey = (e: KeyboardEvent) => {
+      if (notForBoard(e) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.sheet, .drawer')) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') keys.current.step(e.key === 'ArrowDown' ? 1 : -1)
+      else if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) keys.current.open()
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [visible])
 
   if (!username) return <Welcome onUsername={onUsername} />
 
@@ -117,16 +166,56 @@ export function HomeScreen({ username, onUsername, onOpen, onView, onPractice, d
   }
 
   const board = (boardId && byUuid.get(boardId)) || games[0] || null
-  const recent = games.slice(0, 8)
-  const form = games.slice(0, 20).reverse()
-  const toReview = summariesLoaded ? games.slice(0, 50).filter((g) => !summaryById.has(g.uuid)) : []
-  // Losses first: they're where a review finds the most.
-  const reviewNext = [...toReview.filter((g) => myResult(g, me) === 'lost'), ...toReview.filter((g) => myResult(g, me) !== 'lost')].slice(0, 3)
+  const recent = games.slice(0, RECENT)
+  const boardSide = board ? sideOf(board, me) : 'white'
+  const boardSummary = board ? summaryById.get(board.uuid) : undefined
+  const scramble = board ? clockScramble(board, boardSide) : null
+  const gamesSince = seen ? facts.filter((f) => f.endTime > seen.latest).length : 0
+  const ratingSince = seen?.rating != null && rating ? rating.now - seen.rating : 0
+  const practice = loadProgress()
+  keys.current = {
+    step: (by) => {
+      const at = recent.findIndex((g) => g.uuid === board?.uuid)
+      const next = recent[Math.max(0, Math.min(recent.length - 1, at + by))]
+      if (!next) return
+      showGame(next.uuid)
+      // Focus goes with it, so Enter opens the game walked to, not a line pressed earlier.
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(`.home-game[data-game="${next.uuid}"] .home-game-main`)?.focus())
+    },
+    open: () => board && onOpen(board),
+  }
 
   return (
     <main className="home">
       <header className="home-head">
-        <h1 className="page-title">{today}</h1>
+        <div className="home-lead">
+          {/* The page opens on what is costing the most, as a figure, with today under it. */}
+          <h1 className="page-title">
+            {top ? (
+              <>
+                You score <span className="num">{pct(top.f.actual)}</span> in {lowerFirst(top.f.title)}. Your ratings say <span className="num">{pct(top.f.expected)}</span>.
+              </>
+            ) : (
+              today
+            )}
+          </h1>
+          <p className="home-today">
+            {top && today}
+            {gamesSince > 0 && (
+              <>
+                {top && '. '}
+                <span className="num">{gamesSince}</span> {gamesSince === 1 ? 'game' : 'games'}
+                {ratingSince !== 0 && (
+                  <>
+                    {' '}
+                    and <span className="num">{signed(ratingSince)}</span>
+                  </>
+                )}{' '}
+                since your last visit
+              </>
+            )}
+          </p>
+        </div>
         {rating && (
           <div className="home-rating">
             <span className="home-rating-class">{cap(rating.timeClass)}</span>
@@ -143,128 +232,129 @@ export function HomeScreen({ username, onUsername, onOpen, onView, onPractice, d
 
       <div className="home-grid">
         <section className="home-board">
+          {board && <GameViewer key={board.uuid} game={board} orientation={boardSide} summary={boardSummary} />}
+        </section>
+
+        <div className="home-side">
+          {/* What the game on the board was, beside it rather than under it, so the board has the height. */}
           {board && (
-            <>
-              <GameViewer key={board.uuid} game={board} orientation={sideOf(board, me)} summary={summaryById.get(board.uuid)} />
+            <section className="home-block">
               <div className="home-board-text">
                 <div>
                   <p className="home-board-title">
-                    {RESULT_TEXT[myResult(board, me)]} against {opponentOf(board, me).username} <span className="num dim">{opponentOf(board, me).rating}</span>
+                    {verdictText(board, boardSide) ?? RESULT_TEXT[myResult(board, me)]} against {opponentOf(board, me).username} <span className="num dim">{opponentOf(board, me).rating}</span>
                   </p>
+                  {scramble && (
+                    <p className="home-scramble">
+                      Your clock was under 5% from move <span className="num">{scramble.move}</span>, down to <span className="num">{formatClock(scramble.lowest)}</span>
+                    </p>
+                  )}
                   <p className="dim">
-                    {[board === games[0] ? 'Your latest game' : shortDate(board.endTime, true), outcomeText(board), moveCount(board) ? `${moveCount(board)} moves` : null]
-                      .filter(Boolean)
-                      .join(', ')}
+                    {[board === games[0] ? 'Latest game' : shortDate(board.endTime, true), moveCount(board) ? `${moveCount(board)} moves` : null, boardSummary?.opening ?? openingName(board)].filter(Boolean).join(', ')}
                   </p>
-                  {openingName(board) && <p className="dim">{openingName(board)}</p>}
                 </div>
                 <button className="btn btn-primary home-open" onClick={() => onOpen(board)}>
                   {summaryById.has(board.uuid) ? 'Open review' : 'Review it'}
                 </button>
               </div>
-            </>
+            </section>
           )}
-        </section>
-
-        <div className="home-side">
+          {/* What the headline's gap has cost, and the ways into it, on one line. */}
           {top && (
-            <section className="home-block">
-              <h2>Most worth working on</h2>
-              <FindingLine f={top.f} />
-              <div className="home-actions">
-                <button className="btn" onClick={() => setDrill({ title: top.f.title, games: top.games })}>
-                  The <span className="num">{top.games.length.toLocaleString()}</span> games
+            <section className="home-block home-row">
+              <p className="home-prose">
+                About <span className="num">{Math.round(top.f.cost).toLocaleString()}</span> wins' worth of points over <span className="num">{top.f.games.toLocaleString()}</span> games
+                {top.f.confidence === 'possible' ? ', though it could still be chance' : ''}.
+              </p>
+              <div className="home-links">
+                <button className="link-button" onClick={() => setDrill({ title: top.f.title, games: top.games })}>
+                  The games
                 </button>
                 {topPractice >= 3 && top.f.kind !== 'clock' && (
-                  <button className="btn" onClick={() => onPractice({ title: top.f.title, ids: top.f.ids })}>
-                    Practise <span className="num">{topPractice.toLocaleString()}</span> positions from them
+                  <button className="link-button" onClick={() => onPractice({ title: top.f.title, ids: top.f.ids })}>
+                    Practise them
                   </button>
                 )}
-                <button className="btn btn-quiet" onClick={() => onView('insights')}>
+                <button className="link-button" onClick={() => onView('insights')}>
                   All findings
                 </button>
               </div>
             </section>
           )}
 
-          <section className="home-block">
-            <h2>Practice</h2>
+          <section className="home-block home-row">
             {!summariesLoaded ? (
               <p className="dim">Reading your reviews…</p>
             ) : pool.length ? (
               <>
-                <p>
-                  <span className="num">{unsolved.toLocaleString()}</span> positions from your own games where you made a mistake or blunder
-                  {unsolved < pool.length ? (
+                {/* Only what there is something to say about: no row of noughts. */}
+                <p className="home-prose">
+                  <span className="num">{unsolved.toLocaleString()}</span> of your own mistakes to solve
+                  {practice.again.length > 0 && (
                     <>
-                      , <span className="num">{(pool.length - unsolved).toLocaleString()}</span> solved
+                      , <span className="num">{practice.again.length}</span> waiting to come back
                     </>
-                  ) : null}
+                  )}
+                  {practice.streak > 1 && (
+                    <>
+                      , <span className="num">{practice.streak}</span> right in a row
+                    </>
+                  )}
                   .
                 </p>
-                <div className="home-actions">
-                  <button className="btn btn-primary" onClick={() => onPractice(null)}>
-                    Start practising
-                  </button>
-                </div>
+                <button className="btn" onClick={() => onPractice(null)}>
+                  {practice.played ? 'Carry on practising' : 'Start practising'}
+                </button>
               </>
             ) : (
               <p className="dim">Review a few games and their mistakes turn up here as positions to solve.</p>
             )}
           </section>
 
-          {(reviewNext.length > 0 || cloud?.active || cloud?.imported || (cloud?.available && (cloud.syncing || cloud.error))) && (
-            <section className="home-block">
-              <h2>Not reviewed yet</h2>
-              <CloudStatus depth={depth} />
-              <ol className="home-games">
-                {reviewNext.map((g) => (
-                  <GameLine key={g.uuid} game={g} me={me} on={board?.uuid === g.uuid} onShow={() => setBoardId(g.uuid)} action="Review" onAction={() => onOpen(g)} />
-                ))}
-              </ol>
-            </section>
-          )}
-
-          <section className="home-block">
-            <h2>
-              Recent games
-              <button className="btn btn-quiet home-more" onClick={() => onView('games')}>
-                All {games.length.toLocaleString()}
-              </button>
-            </h2>
-            <span className="form num" aria-label="Last 20 results, newest on the right">
-              {form.map((g) => {
-                const res = myResult(g, me)
+          {/* The latest games as lines of a scoresheet. Each carries its own landscape, with a red rule where your clock fell under 5%. */}
+          <section className="home-block home-sheet">
+            <div className="home-sheet-head">
+              <span />
+              <span>
+                Latest games
+                {winRun >= 3 && (
+                  <span className="home-run">
+                    <span className="num">{winRun}</span> wins in a row
+                  </span>
+                )}
+              </span>
+              <span>How it went</span>
+              <span>Played</span>
+              <span className="r">To solve</span>
+              <span className="r">Accuracy</span>
+            </div>
+            <ol className="home-games">
+              {recent.map((g) => {
+                const summary = summaryById.get(g.uuid)
+                const side = sideOf(g, me)
                 return (
-                  <button
+                  <GameLine
                     key={g.uuid}
-                    className={`form-cell ${res}`}
-                    title={`${RESULT_TEXT[res]} vs ${opponentOf(g, me).username}, ${shortDate(g.endTime)}`}
-                    onClick={() => setBoardId(g.uuid)}
-                    aria-label={`${RESULT_TEXT[res]} vs ${opponentOf(g, me).username}`}
-                  >
-                    {SCORE_TEXT[res]}
-                  </button>
+                    game={g}
+                    me={me}
+                    on={board?.uuid === g.uuid}
+                    onShow={() => showGame(g.uuid)}
+                    onOpen={() => onOpen(g)}
+                    accuracy={summary?.accuracy[side === 'white' ? 'w' : 'b'] ?? null}
+                    landscape={summary?.winPercent ?? null}
+                    lowAt={summary ? lowClockAt(summary, g, side) : null}
+                    toSolve={toSolve.get(g.uuid) ?? 0}
+                    onSolve={() => onPractice({ title: `your game against ${opponentOf(g, me).username}`, ids: new Set([g.uuid]) })}
+                  />
                 )
               })}
-              {winRun >= 3 && (
-                <span className="home-run">
-                  <span className="num">{winRun}</span> wins in a row
-                </span>
-              )}
-            </span>
-            <ol className="home-games">
-              {recent.map((g) => (
-                <GameLine
-                  key={g.uuid}
-                  game={g}
-                  me={me}
-                  on={board?.uuid === g.uuid}
-                  onShow={() => setBoardId(g.uuid)}
-                  accuracy={summaryById.get(g.uuid)?.accuracy[sideOf(g, me) === 'white' ? 'w' : 'b'] ?? null}
-                />
-              ))}
             </ol>
+            <div className="home-sheet-foot">
+              {(cloud?.active || cloud?.imported || (cloud?.available && (cloud.syncing || cloud.error || cloud.unreviewed > 0))) ? <CloudStatus depth={depth} /> : <span />}
+              <button className="link-button" onClick={() => onView('games')}>
+                All {games.length.toLocaleString()} games
+              </button>
+            </div>
           </section>
         </div>
       </div>
@@ -274,56 +364,82 @@ export function HomeScreen({ username, onUsername, onOpen, onView, onPractice, d
   )
 }
 
-function FindingLine({ f }: { f: RankedFinding }) {
-  return (
-    <div className="home-finding">
-      <p className="home-finding-title">{f.title}</p>
-      <p>
-        You score <span className="num">{pct(f.actual)}</span> where your ratings predicted <span className="num">{pct(f.expected)}</span> over{' '}
-        <span className="num">{f.games.toLocaleString()}</span> games, about <span className="num">{Math.round(f.cost).toLocaleString()}</span> wins' worth of points
-        {f.confidence === 'possible' ? ', though it could still be chance' : ''}.
-      </p>
-      <PerfBar actual={f.actual} expected={f.expected} />
-    </div>
-  )
-}
+/** How many of the latest games Home lists: as many as fit beside the board without scrolling. */
+const RECENT = 8
 
 type LineProps = {
   game: ChessComGame
   me: string
   on: boolean
   onShow: () => void
-  accuracy?: number | null
-  action?: string
-  onAction?: () => void
+  onOpen: () => void
+  accuracy: number | null
+  /** White's win percent through the game, when it has been reviewed */
+  landscape: number[] | null
+  /** How far through the game (0 to 1) your clock first fell under the low-clock line */
+  lowAt: number | null
+  /** Positions from this game still to solve */
+  toSolve: number
+  onSolve: () => void
 }
 
-/** A game in a short list: pressing it puts it on the board. */
-function GameLine({ game: g, me, on, onShow, accuracy, action, onAction }: LineProps) {
-  const res = myResult(g, me)
-  const fen = finalFen(g)
+/** How far through the game (0 to 1) your clock first fell under the low-clock line, or null if it never did. */
+function lowClockAt(summary: GameSummary, g: ChessComGame, side: 'white' | 'black'): number | null {
+  const base = parseTimeControl(g.timeControl)?.base
+  const clock = summary.clock ?? []
+  if (!base || !clock.length) return null
+  const first = (summary.firstColor === 'w') === (side === 'white') ? 0 : 1
+  for (let i = first; i < clock.length; i += 2) {
+    const left = clock[i]
+    if (left !== null && left / base < LOW_CLOCK) return (i + 1) / clock.length
+  }
+  return null
+}
+
+/**
+ * A game's landscape in its line of the sheet: White's share of the winning
+ * chances from the first move to the last, with a red rule at the move your
+ * clock fell under 5%. An empty plot is a game not reviewed yet.
+ */
+function MiniLandscape({ wins, lowAt }: { wins: number[] | null; lowAt: number | null }) {
+  const n = wins ? wins.length - 1 : 0
   return (
-    <li className={`home-game ${on ? 'on' : ''}`}>
-      <button className="home-game-main" onClick={onShow} onDoubleClick={onAction}>
-        {fen ? <MiniBoard fen={fen} orientation={sideOf(g, me)} /> : <span className="miniboard" />}
-        <span className="home-game-text">
-          <span>
-            <span className={`score ${res}`} title={RESULT_TEXT[res]}>
-              {SCORE_TEXT[res]}
-            </span>{' '}
-            <span className="sr-only">{RESULT_TEXT[res]} </span>vs {opponentOf(g, me).username}
-          </span>
-          <span className="dim">
-            {g.timeClass}, {shortDate(g.endTime, true)}
-          </span>
+    <svg className={`mini-land ${wins ? '' : 'none'}`} viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={wins ? `How the game went${lowAt !== null ? ', with your clock under 5% from the red rule' : ''}` : 'Not reviewed yet'}>
+      <title>{!wins ? 'Not reviewed yet' : lowAt !== null ? 'Your clock was under 5% from the red rule' : 'White’s winning chances through the game'}</title>
+      {wins && n > 0 && <path d={`M0,100 ${wins.map((w, i) => `L${(i / n) * 100},${100 - w}`).join(' ')} L100,100 Z`} />}
+      <line className="level" x1="0" x2="100" y1="50" y2="50" vectorEffect="non-scaling-stroke" />
+      {lowAt !== null && <line className="low" x1={lowAt * 100} x2={lowAt * 100} y1="0" y2="100" vectorEffect="non-scaling-stroke" />}
+    </svg>
+  )
+}
+
+/** A game in a short list: pressing it puts it on the board, pressing it again opens it. */
+function GameLine({ game: g, me, on, onShow, onOpen, accuracy, landscape, lowAt, toSolve, onSolve }: LineProps) {
+  const res = myResult(g, me)
+  const opp = opponentOf(g, me)
+  return (
+    <li className={`home-game ${on ? 'on' : ''}`} data-game={g.uuid}>
+      <button className="home-game-main" onClick={on ? onOpen : onShow} onDoubleClick={onOpen} title={on ? 'Open this game' : undefined}>
+        <span className={`score ${res}`} title={RESULT_TEXT[res]}>
+          {SCORE_TEXT[res]}
         </span>
-        {accuracy != null && <span className="num home-game-acc" title="Your accuracy">{accuracy.toFixed(1)}</span>}
+        <span className="sr-only">{RESULT_TEXT[res]} </span>
+        <span className="home-game-opp">
+          {opp.username} <span className="num dim">{opp.rating}</span>
+        </span>
+        <MiniLandscape wins={landscape} lowAt={lowAt} />
+        <span className="dim home-game-when" title={g.timeClass}>
+          {shortDate(g.endTime, true)}
+        </span>
       </button>
-      {action && onAction && (
-        <button className="btn home-game-action" onClick={onAction}>
-          {action}
+      {toSolve > 0 ? (
+        <button className="home-game-solve num" onClick={onSolve} title={`Practise the ${toSolve} ${toSolve === 1 ? 'position' : 'positions'} from this game`}>
+          {toSolve}
         </button>
+      ) : (
+        <span className="home-game-solve" />
       )}
+      <span className="num home-game-acc">{accuracy != null ? accuracy.toFixed(1) : ''}</span>
     </li>
   )
 }
@@ -372,3 +488,14 @@ function Welcome({ onUsername }: { onUsername: (u: string) => void }) {
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
+
+/** Where in a game your clock first fell under the low-clock line, and how low it went; null if it never did. */
+function clockScramble(g: ChessComGame, side: 'white' | 'black'): { move: number; lowest: number } | null {
+  const base = parseTimeControl(g.timeControl)?.base
+  const clocks = clocksFromPgn(g.pgn)
+  if (!base || !clocks.length) return null
+  const mine = clockSeries(clocks, base)[side]
+  const from = mine.findIndex((s) => s / base < LOW_CLOCK)
+  return from < 0 ? null : { move: Math.ceil(from / 2), lowest: Math.min(...mine) }
+}

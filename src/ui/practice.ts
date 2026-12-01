@@ -68,6 +68,59 @@ export function saveSolved(solved: Set<string>) {
   }
 }
 
+/**
+ * Where practice stands between visits: the positions missed and waiting to
+ * come round again (oldest first), the next new position, and the run of
+ * results.
+ */
+export type Progress = {
+  again: string[]
+  /** Id of the next position in the main order, or null to start from the top */
+  next: string | null
+  /** The latest results, oldest first: true for solved first try without help */
+  form: boolean[]
+  /** Positions answered in all */
+  played: number
+  streak: number
+  best: number
+}
+
+const PROGRESS_KEY = 'practiceProgress'
+const FORM_MAX = 16
+/** A missed position comes back after this many others. */
+export const REPEAT_AFTER = 4
+
+export function loadProgress(): Progress {
+  const fresh: Progress = { again: [], next: null, form: [], played: 0, streak: 0, best: 0 }
+  try {
+    return { ...fresh, ...(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? '{}') as Partial<Progress>) }
+  } catch {
+    return fresh
+  }
+}
+
+export function saveProgress(progress: Progress) {
+  try {
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress))
+  } catch {
+    // ignore
+  }
+}
+
+/** The progress after a position was answered: a miss queues it to come back, a first-try solve clears it. */
+export function withResult(progress: Progress, id: string, firstTry: boolean): Progress {
+  const waiting = progress.again.filter((x) => x !== id)
+  const streak = firstTry ? progress.streak + 1 : 0
+  return {
+    ...progress,
+    again: firstTry ? waiting : [...waiting, id],
+    form: [...progress.form, firstTry].slice(-FORM_MAX),
+    played: progress.played + 1,
+    streak,
+    best: Math.max(progress.best, streak),
+  }
+}
+
 /** Unsolved first, keeping the pool's order within each group. */
 export function practiceOrder(pool: Puzzle[], solved: Set<string>): Puzzle[] {
   return [...pool.filter((p) => !solved.has(p.id)), ...pool.filter((p) => solved.has(p.id))]

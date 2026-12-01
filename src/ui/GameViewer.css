@@ -23,3 +23,26 @@
   font-weight: 600;
   color: var(--ink-2);
 }
+
+.viewer .graph-eval {
+  height: 84px;
+}
+
+.viewer .graph-clocks {
+  height: 48px;
+}
+
+/* The clocks alone take the room the landscape and its phase names would. */
+.viewer .graph-plot.clocks-only .graph-clocks {
+  height: 148px;
+}
+
+/* Phase names, the landscape, the clocks and the axis. */
+.viewer-graph-wait {
+  height: 170px;
+}
+
+/* A reviewed game is stepped along its landscape, so the buttons would only repeat it. */
+.viewer-bar.with-graph {
+  display: none;
+}

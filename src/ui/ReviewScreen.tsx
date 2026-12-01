@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Chess, type PieceSymbol } from 'chess.js'
+import { Chess } from 'chess.js'
 import type { Arrow } from 'react-chessboard'
 import type { ChessComGame, ChessComPlayer } from '../chesscom/api'
 import { winPercent } from '../review/accuracy'
@@ -11,7 +11,7 @@ import { reviewGame, reviewLocalGame } from '../review/reviewGame'
 import { formatScore, uciToSan } from '../review/format'
 import type { Label, PositionAnalysis, Review, ReviewedMove } from '../review/types'
 import { getEngine } from '../stockfish/shared'
-import { pieceSetById, useAppearance, type PieceCode } from './appearance'
+import { themeColor, useAppearance } from './appearance'
 import { Badge } from './Badge'
 import { EvalBar } from './EvalBar'
 import { EngineLines } from './EngineLines'
@@ -19,12 +19,14 @@ import { EvalGraph } from './EvalGraph'
 import { GameBoard } from './GameBoard'
 import { captures, checkedKing, clocksFromPgn, parseTimeControl } from './gameInfo'
 import { ChessClock } from './ChessClock'
+import { verdictText } from './gameText'
 import { San } from './notation'
 import { IconBack, IconBoard, IconPlay, IconExternal, IconFirst, IconFlip, IconKeyNext, IconKeyPrev, IconLast, IconNext, IconPrev, IconRetry } from './icons'
 import { KEY_LABELS, LABEL_TEXT, toneOf } from './labels'
 import { useHistory } from './history'
 import { useLiveAnalysis, type Live } from './liveAnalysis'
 import { MoveList } from './MoveList'
+import { PlayerBar } from './PlayerBar'
 import type { LocalGame } from './localGame'
 import { playCue, playMove as soundMove } from './sound'
 import { judge, RetryPanel, type Attempt } from './RetryPanel'
@@ -48,8 +50,6 @@ const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 const RETRY_LABELS = ['mistake', 'miss', 'blunder']
 /** A free move is only graded once the position before it was searched at least this deep. */
 const MIN_JUDGE_DEPTH = 12
-const BEST_ARROW = 'rgb(42 120 214 / 0.85)'
-const NEXT_ARROW = 'rgb(227 174 72 / 0.8)'
 
 function playMove(fen: string, from: string, to: string): { fen: string; san: string } | null {
   try {
@@ -120,7 +120,7 @@ function writeFlag(key: string, on: boolean) {
 
 export function ReviewScreen({ game, local = null, username, depth, onBack, startPly = null }: Props) {
   const mySide = local?.me ?? (game.black.username.toLowerCase() === username.toLowerCase() ? 'black' : 'white')
-  const { appearance, openSettings } = useAppearance()
+  const { openSettings } = useAppearance()
   const [review, setReview] = useState<Review | null>(null)
   const [progress, setProgress] = useState<[number, number] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -131,6 +131,8 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
   const [variation, setVariation] = useState<Variation | null>(null)
   // Guided review: which key moment, and whether we're looking at the position before it or the move itself.
   const [guide, setGuide] = useState<{ step: number; phase: 'before' | 'after' } | null>(null)
+  // The move you played on the board when the guided review asked for one. `fen` is null once a wrong try has gone back.
+  const [guess, setGuess] = useState<Guess | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const closeShortcuts = useCallback(() => setShortcutsOpen(false), [])
   const [engineOn, setEngineOn] = useState(() => readFlag('engine', true))
@@ -188,6 +190,8 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
       if (!m) return
       setVariation(null)
       setPly(phase === 'before' ? m.ply - 1 : m.ply)
+      // A new question starts with nothing tried; the answer keeps what you tried, to set beside the game's move.
+      if (phase === 'before') setGuess(null)
       setGuide({ step, phase })
     },
     [moments],
@@ -233,7 +237,11 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
         // Retry the mistake on screen if there is one, otherwise the first.
         const mine = review.moves.filter((m) => m.color === (mySide === 'white' ? 'w' : 'b') && RETRY_LABELS.includes(m.label))
         const at = mine.findIndex((m) => m.ply === ply)
-        if (mine.length) setRetry({ index: Math.max(0, at), attempt: null, fen: null, revealed: false })
+        if (mine.length) {
+          // One walk at a time: a retry takes over from the guided review rather than running on top of it.
+          setGuide(null)
+          setRetry({ index: Math.max(0, at), attempt: null, fen: null, revealed: false })
+        }
       } else return
       e.preventDefault()
     }
@@ -250,12 +258,20 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
 
   // The position on the board: a retry, an explored line, or the game itself.
   const retryTarget = retry ? targets[retry.index] : null
+  // A retry stands on its own position, so the landscape, the clocks and the move list stand there too.
+  useEffect(() => {
+    if (retryTarget) setPly(retryTarget.ply - 1)
+  }, [retryTarget])
+  const guessNow = guide && guess?.step === guide.step ? guess : null
+  const guessOnBoard = guide?.phase === 'before' && !retry ? (guessNow?.fen ?? null) : null
   // A game from the analysis board, or played from a position set up there, can start anywhere.
   const mainFen = (p: number) => (p > 0 && review ? review.moves[p - 1].fenAfter : (review?.moves[0]?.fenBefore ?? START_FEN))
   const varMove = variation && variation.index > 0 ? variation.moves[variation.index - 1] : null
   const fen = retryTarget
     ? (retry!.fen ?? retryTarget.fenBefore)
-    : variation
+    : guessOnBoard
+      ? guessOnBoard
+      : variation
       ? (varMove?.fenAfter ?? mainFen(variation.basePly))
       : mainFen(ply)
   // A game position shows the review's own analysis at once while the live search deepens past it.
@@ -268,7 +284,9 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
     },
     [positionOf, review],
   )
-  const live = useLiveAnalysis(fen, !!review && engineOn && !retry, memo, stored)
+  // While a move is being asked for, in a retry or the guided review, the engine would give the answer away.
+  const asking = !!retry || guide?.phase === 'before'
+  const live = useLiveAnalysis(fen, !!review && engineOn && !asking, memo, stored)
   // Worked out once per game or per position, not on every render: stepping a move should only redraw what moved.
   const grades = useMemo(() => (review ? phaseGrades(review) : null), [review])
   const phases = useMemo(() => (review ? phaseStarts(review) : undefined), [review])
@@ -289,10 +307,10 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
       const est = estimates?.[side]
       return (
         <>
-          <span className="acc-value num" title="Accuracy">
+          <span className={`player-swatch ${side}`} aria-hidden />
+          <span className="acc-value num" title={game.accuracies ? `Accuracy. chess.com has ${game.accuracies[side].toFixed(1)}` : 'Accuracy'}>
             {accuracy.toFixed(1)}
           </span>
-          {game.accuracies && <span className="acc-theirs num">chess.com {game.accuracies[side].toFixed(1)}</span>}
           {est && (est.blended ?? est.accuracyOnly) !== null && (
             <span
               className="acc-rating"
@@ -310,14 +328,16 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
   const onPlyMain = useCallback((p: number) => !retry && go(p), [retry, go])
   // Deeper live searches of game positions update the review itself.
   const { refreshSummaries } = useHistory()
-  const deepened = useDeepen({ game, review, setReview, ply, live: !variation && !retry ? live : null, save: !local, onSaved: refreshSummaries })
-  const positions = useMemo(() => {
+  useDeepen({ game, review, setReview, ply, live: !variation && !retry ? live : null, save: !local, onSaved: refreshSummaries })
+  const gameFens = useMemo(() => {
     try {
-      return movesFromPgn(game.pgn).length + 1
+      const moves = movesFromPgn(game.pgn)
+      return [moves[0]?.before ?? START_FEN, ...moves.map((m) => m.after)]
     } catch {
-      return 0
+      return []
     }
   }, [game.pgn])
+  const positions = gameFens.length
 
   // Sound when a move lands on the board: stepping forward through the game or
   // a line plays it, stepping back stays quiet. A brilliant move gets its own cue.
@@ -364,7 +384,8 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
     return (
       <main className="review-status">
         <div className="review-status-board">
-          <GameBoard fen={START_FEN} orientation={mySide} small />
+          {/* The game plays itself out as the engine reaches each position. */}
+          <GameBoard fen={(total >= positions && gameFens[Math.min(done, positions - 1)]) || START_FEN} orientation={mySide} small />
         </div>
         <h1>
           {game.white.username} <span className="dim">vs</span> {game.black.username}
@@ -436,11 +457,14 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
       ? (live?.lines[0]?.score ?? live?.over ?? scoreOf(fen) ?? current?.scoreAfter ?? { kind: 'cp' as const, cp: 0 })
       : (current?.scoreAfter ?? { kind: 'cp' as const, cp: 0 })
 
+  const BEST_ARROW = themeColor('--best-arrow')
+  const NEXT_ARROW = themeColor('--last-move')
   const arrows: Arrow[] = []
   if (retryTarget && retry?.revealed && retryTarget.bestUci) {
     arrows.push({ startSquare: retryTarget.bestUci.slice(0, 2), endSquare: retryTarget.bestUci.slice(2, 4), color: BEST_ARROW })
   }
-  if (!retryTarget && !variation && current?.bestUci && current.bestUci !== current.uci && toneOf(current.label) !== 'found') {
+  // Not while the guided review is asking for a move: an arrow left from the move before reads as a hint.
+  if (!retryTarget && !variation && guide?.phase !== 'before' && current?.bestUci && current.bestUci !== current.uci && toneOf(current.label) !== 'found') {
     arrows.push({ startSquare: current.bestUci.slice(0, 2), endSquare: current.bestUci.slice(2, 4), color: BEST_ARROW })
   }
   if (varMove && varLabel && varParent?.uci && varParent.uci !== varMove.uci && toneOf(varLabel) !== 'found') {
@@ -453,13 +477,18 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
 
   const shownMove = retryTarget ? null : variation ? varMove : current
   const shownLabel = retryTarget ? null : variation ? varLabel : (current?.label ?? null)
-  const lastMove: [string, string] | null = shownMove ? [shownMove.uci.slice(0, 2), shownMove.uci.slice(2, 4)] : null
+  const lastMove: [string, string] | null = guessOnBoard && guessNow ? [guessNow.from, guessNow.to] : shownMove ? [shownMove.uci.slice(0, 2), shownMove.uci.slice(2, 4)] : null
   // In a retry, the try itself gets the mark: best when it holds, a question mark when it doesn't.
   const retryMark =
     retry?.to && retry.fen && (retry.attempt?.state === 'right' || retry.attempt?.state === 'wrong')
       ? { square: retry.to, label: (retry.attempt.state === 'right' ? 'best' : 'mistake') as Label }
       : null
-  const mark = retryMark ?? (shownMove && shownLabel ? { square: shownMove.uci.slice(2, 4), label: shownLabel } : null)
+  // So does a move tried in the guided review.
+  const guessMark =
+    guessOnBoard && guessNow && guessNow.attempt.state !== 'thinking'
+      ? { square: guessNow.to, label: (guessNow.attempt.state === 'wrong' ? 'mistake' : 'best') as Label }
+      : null
+  const mark = retryMark ?? guessMark ?? (shownMove && shownLabel ? { square: shownMove.uci.slice(2, 4), label: shownLabel } : null)
 
   const top = orientation === 'white' ? game.black : game.white
   const bottom = orientation === 'white' ? game.white : game.black
@@ -484,7 +513,10 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
   const nextKey = review.moves.find((m) => m.ply > ply && KEY_LABELS.includes(m.label))
   const prevKey = [...review.moves].reverse().find((m) => m.ply < ply && KEY_LABELS.includes(m.label))
 
-  const startRetry = (index: number) => setRetry({ index, attempt: null, fen: null, revealed: false })
+  const startRetry = (index: number) => {
+    setGuide(null)
+    setRetry({ index, attempt: null, fen: null, revealed: false })
+  }
   const currentTarget = current ? targets.indexOf(current) : -1
 
   /** Opens the engine's line from before `move` as an explored line, at its first move. */
@@ -530,8 +562,32 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
     return true
   }
 
+  /** The guided review's question, answered on the board: your move is set beside the engine's best, as a retry is. */
+  const guessMove = (from: string, to: string) => {
+    const m = guide && moments[guide.step]
+    if (!m || !m.scoreBest || guessOnBoard) return false
+    const tried = playMove(m.fenBefore, from, to)
+    if (!tried) return false
+    const step = guide.step
+    soundMove(tried.san)
+    if (from + to === m.uci.slice(0, 4)) {
+      setGuess({ step, from, to, fen: tried.fen, attempt: { state: 'same', san: tried.san } })
+      return true
+    }
+    setGuess({ step, from, to, fen: tried.fen, attempt: { state: 'thinking', san: tried.san } })
+    judge(m, from, to).then((a) => {
+      if (!a) return setGuess((g) => (g?.fen === tried.fen ? null : g))
+      setGuess((g) => (g && g.step === step && g.fen === tried.fen ? { ...g, attempt: a } : g))
+      playCue(a.state === 'right' ? 'right' : 'wrong')
+      // A wrong try goes back, so another can be made from the real position.
+      if (a.state === 'wrong') setTimeout(() => setGuess((g) => (g && g.step === step && g.fen === tried.fen ? { ...g, fen: null } : g)), 900)
+    })
+    return true
+  }
+
   const onDrop = ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => {
     if (!targetSquare) return false
+    if (!retryTarget && guide?.phase === 'before') return guessMove(sourceSquare, targetSquare)
     if (!retryTarget) return extendWith([sourceSquare + targetSquare])
     if (retry?.attempt?.state === 'thinking') return false
     const tried = playMove(retryTarget.fenBefore, sourceSquare, targetSquare)
@@ -551,40 +607,16 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
     return true
   }
 
-  const pieceSet = pieceSetById(appearance.pieces)
-  const playerBar = (p: ChessComPlayer, side: 'white' | 'black') => {
-    const mine = side === 'white' ? taken.byWhite : taken.byBlack
-    const lead = side === 'white' ? taken.lead : -taken.lead
-    const color = side === 'white' ? 'b' : 'w'
-    return (
-      <div className="player">
-        <span className={`player-swatch ${side}`} aria-hidden />
-        <span className="player-name">{p.username}</span>
-        {p.rating > 0 && <span className="num dim">{p.rating}</span>}
-        <span className="player-captures" aria-label={`Captured: ${mine.join(' ') || 'nothing'}`}>
-          {groupCaptures(mine).map((group, gi) => (
-            <span key={gi} className="capture-group">
-              {group.map((t, i) => (
-                <img key={i} src={pieceSet.src(`${color}${t.toUpperCase()}` as PieceCode)} alt="" crossOrigin={pieceSet.crossOrigin ? 'anonymous' : undefined} />
-              ))}
-            </span>
-          ))}
-          {lead > 0 && <span className="player-lead num">+{lead}</span>}
-        </span>
-      </div>
-    )
-  }
+  const playerBar = (p: ChessComPlayer, side: 'white' | 'black') => <PlayerBar side={side} name={p.username} rating={p.rating} taken={taken} />
 
   const control = parseTimeControl(game.timeControl)
+  const verdict = verdictText(game, mySide)
+  // The result against the run of play: the board said one thing and the scoresheet another.
+  const myChances = n > 0 ? (mySide === 'white' ? review.moves[n - 1].winPercentAfter : 100 - review.moves[n - 1].winPercentAfter) : 50
+  const upset = verdict?.startsWith('Won') && myChances < 25 ? 'lost' : verdict?.startsWith('Lost') && myChances > 75 ? 'winning' : null
   const atEnd = !variation && !retry && ply === n
+  const hidingAhead = asking && !retry?.revealed
   const face = (side: 'white' | 'black') => ({
-    name: (
-      <>
-        <span className={`player-swatch ${side}`} aria-hidden />
-        <span className="acc-username">{game[side].username}</span>
-        {game[side].rating > 0 && <span className="num acc-elo">{game[side].rating}</span>}
-      </>
-    ),
     seconds: clockAt(side) ?? control?.base ?? null,
     spent: spentAt(side),
     flagged: atEnd && game[side].result === 'timeout',
@@ -605,13 +637,14 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
               lastMove={lastMove}
               mark={mark}
               check={board.check}
-              allowDragging={retry?.attempt?.state !== 'thinking'}
+              allowDragging={retry?.attempt?.state !== 'thinking' && !guessOnBoard}
               onPieceDrop={onDrop}
             />
           </div>
         </div>
         {playerBar(bottom, orientation)}
-        <EvalGraph review={review} ply={ply} onPly={onPlyMain} phases={phases} />
+        {/* While a move is being asked for, the game beyond it is covered: its landscape would give the answer away. */}
+        <EvalGraph review={review} ply={ply} onPly={onPlyMain} phases={phases} clocks={clocks} base={control?.base ?? null} cover={hidingAhead ? ply : null} />
       </div>
 
       <aside className="panel">
@@ -619,9 +652,17 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
           <button className="btn btn-quiet back" onClick={onBack} title="Back (G)" aria-keyshortcuts="G">
             <IconBack /> Back
           </button>
-          <span className="panel-opening" title={review.opening ?? undefined}>
-            {review.opening ?? 'Unnamed opening'}
-          </span>
+          <div className="panel-verdict">
+            {verdict && (
+              <strong>
+                {verdict}
+                {upset && <span className="panel-upset"> from a {upset} position</span>}
+              </strong>
+            )}
+            <span className="panel-opening" title={review.opening ?? undefined}>
+              {review.opening ?? 'Unnamed opening'}
+            </span>
+          </div>
           {game.url && (
             <a className="btn btn-quiet btn-icon" href={game.url} target="_blank" rel="noreferrer" aria-label="Open on chess.com" title="Open on chess.com">
               <IconExternal />
@@ -636,14 +677,12 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
           white={face('white')}
           black={face('black')}
           base={control?.base ?? null}
-          toMove={toMove}
+          toMove={atEnd ? null : toMove}
         />
-        <p className="acc-depth num" title="The shallowest depth any position in this game reached">
-          Accuracy at depth {review.minDepth || review.depth}+
-        </p>
 
         <EngineLines
           live={live}
+          covered={asking}
           enabled={engineOn}
           onToggle={(on) => {
             setEngineOn(on)
@@ -658,6 +697,7 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
             total={moments.length}
             phase={guide.phase}
             move={moments[guide.step]}
+            guess={guessNow}
             onNext={guideNext}
             onBack={guideBack}
             onStop={() => setGuide(null)}
@@ -795,20 +835,6 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
                       <span className={`coach-eval num ${evalSide(current)}`}>{formatScore(current.scoreAfter)}</span>
                     </div>
                     {current.note && <p className="coach-note">{current.note}</p>}
-                    {deepened?.ply === ply && (
-                      <p className="coach-deeper">
-                        Searched deeper, to depth <span className="num">{deepened.depth}</span>:{' '}
-                        {deepened.changes.map((c, i) => (
-                          <span key={c.ply}>
-                            {i > 0 && ', '}
-                            {Math.ceil(c.ply / 2)}
-                            {c.ply % 2 === 1 ? '.' : '...'}
-                            {c.san} is now {LABEL_TEXT[c.to].phrase}, was {LABEL_TEXT[c.from].phrase}
-                          </span>
-                        ))}
-                        .
-                      </p>
-                    )}
                     <div className="coach-foot">
                       {current.bestLine && current.bestLine.length > 0 && current.bestUci !== current.uci && (
                         <button className="btn coach-retry" onClick={() => showBestLine(current)} title="Step through it with the arrow keys">
@@ -824,12 +850,18 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
                   </>
                 ) : (
                   <div className="coach-line">
-                    <p className="dim">Starting position.</p>
+                    {moments.length > 0 ? (
+                      <button className="link-button" onClick={() => go(moments[0].ply)}>
+                        First key moment: move {Math.ceil(moments[0].ply / 2)}
+                      </button>
+                    ) : (
+                      <p className="dim">No key moments in this game.</p>
+                    )}
                   </div>
                 )}
               </section>
             )}
-            <MoveList moves={review.moves} ply={ply} onPly={onPlyMain} />
+            <MoveList moves={hidingAhead ? review.moves.slice(0, ply) : review.moves} ply={ply} onPly={onPlyMain} />
           </>
         )}
 
@@ -885,17 +917,6 @@ export function ReviewScreen({ game, local = null, username, depth, onBack, star
   )
 }
 
-/** Runs of the same piece type, so captured pawns stack together. */
-function groupCaptures(pieces: PieceSymbol[]): PieceSymbol[][] {
-  const groups: PieceSymbol[][] = []
-  for (const p of pieces) {
-    const last = groups[groups.length - 1]
-    if (last && last[0] === p) last.push(p)
-    else groups.push([p])
-  }
-  return groups
-}
-
 function evalSide(m: ReviewedMove): 'white' | 'black' {
   return m.winPercentAfter >= 50 ? 'white' : 'black'
 }
@@ -910,11 +931,15 @@ const PHASES: PhaseName[] = ['opening', 'middlegame', 'endgame']
 const PHASE_TEXT: Record<PhaseName, string> = { opening: 'Opening', middlegame: 'Middlegame', endgame: 'Endgame' }
 
 /** The guided review's bar: where you are, what to do, and the way on. */
-function GuideBar({ step, total, phase, move, onNext, onBack, onStop }: {
+/** A move tried when the guided review asked for one, and how it compares with the engine's best. */
+type Guess = { step: number; from: string; to: string; fen: string | null; attempt: Attempt | { state: 'same'; san: string } }
+
+function GuideBar({ step, total, phase, move, guess, onNext, onBack, onStop }: {
   step: number
   total: number
   phase: 'before' | 'after'
   move: ReviewedMove
+  guess: Guess | null
   onNext: () => void
   onBack: () => void
   onStop: () => void
@@ -932,15 +957,45 @@ function GuideBar({ step, total, phase, move, onNext, onBack, onStop }: {
         <span className="guide-count num">
           {step + 1} of {total}
         </span>
-        {phase === 'before' ? (
+        {' '}
+        {phase === 'after' ? (
+          // The coach's note under this says what the move was worth; here is only how your own choice compares.
+          !guess ? (
+            <>
+              {side} played{' '}
+              <strong>
+                <San san={move.san} />
+              </strong>
+              .
+            </>
+          ) : guess.attempt.state === 'same' ? (
+            'You found the move played in the game.'
+          ) : (
+            <>
+              You chose <San san={guess.attempt.san} />; the game went{' '}
+              <strong>
+                <San san={move.san} />
+              </strong>
+              .
+            </>
+          )
+        ) : !guess ? (
+          <>{side} to move. Play your move on the board.</>
+        ) : guess.attempt.state === 'thinking' ? (
           <>
-            {' '}
-            {side} to move. What would you play?
+            Checking <San san={guess.attempt.san} />
+          </>
+        ) : guess.attempt.state === 'same' ? (
+          <>
+            <San san={guess.attempt.san} /> is the move played in the game.
+          </>
+        ) : guess.attempt.state === 'right' ? (
+          <>
+            <San san={guess.attempt.san} /> holds it at <span className="num">{formatScore(guess.attempt.score)}</span>.
           </>
         ) : (
           <>
-            {' '}
-            {side} played <strong>{move.san}</strong>, {LABEL_TEXT[move.label].phrase}.
+            <San san={guess.attempt.san} /> gives ground, to <span className="num">{formatScore(guess.attempt.score)}</span>. Try another.
           </>
         )}
       </p>

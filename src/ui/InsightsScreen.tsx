@@ -5,6 +5,7 @@ import { getEngine } from '../stockfish/shared'
 import type { ReviewedGame } from '../insights/engineStats'
 import type { GameFacts, Side } from '../insights/facts'
 import { applyFilter } from '../insights/stats'
+import { againstTitled } from '../insights/titles'
 import { derived } from './derived'
 import { EngineInsights } from './EngineInsights'
 import { GamesDrawer, type Drill } from './GamesDrawer'
@@ -18,6 +19,7 @@ import { InsightsSkills } from './InsightsSkills'
 import { InsightsKpis, InsightsSummary } from './InsightsSummary'
 import { InsightsTactics } from './InsightsTactics'
 import { ChoiceRow, colourOptions } from './ChoiceRow'
+import { useTitles } from './useTitles'
 import { useHistory } from './history'
 import { ImportReviews } from './ImportReviews'
 import { notForBoard } from './keys'
@@ -67,6 +69,7 @@ const PERIODS = [
 ] as const
 
 type PeriodId = (typeof PERIODS)[number]['id']
+type Opponents = 'all' | 'titled'
 
 /** The games one filter shows, worked out once per filter and kept while the history stays the same. */
 type FilteredView = { shown: GameFacts[]; reviewed: ReviewedGame[]; unreviewed: ChessComGame[] }
@@ -98,13 +101,15 @@ export function InsightsScreen({ username, onOpen }: Props) {
   const [timeClass, setTimeClass] = useState<string>(saved.timeClass ?? 'all')
   const [side, setSide] = useState<Side | 'both'>(saved.side ?? 'both')
   const [period, setPeriod] = useState<PeriodId>(PERIODS.some((p) => p.id === saved.period) ? (saved.period as PeriodId) : 'all')
+  const [opponents, setOpponents] = useState<Opponents>(saved.opponents === 'titled' ? 'titled' : 'all')
+  const { titles, failed: titlesFailed } = useTitles()
   useEffect(() => {
     try {
-      localStorage.setItem('insights', JSON.stringify({ tab, timeClass, side, period }))
+      localStorage.setItem('insights', JSON.stringify({ tab, timeClass, side, period, opponents }))
     } catch {
       // ignore
     }
-  }, [tab, timeClass, side, period])
+  }, [tab, timeClass, side, period, opponents])
 
   const [batch, setBatch] = useState<{ progress: BatchProgress; ctrl: AbortController } | null>(null)
   // Leaving the screen stops the batch; finished games stay cached.
@@ -121,23 +126,25 @@ export function InsightsScreen({ username, onOpen }: Props) {
 
   // The filter row answers on the click's own frame; the sections catch up
   // with the deferred copy, in the background, while the old numbers dim.
-  const filterKey = `${timeClass}|${side}|${period}`
+  const filterKey = `${timeClass}|${side}|${period}|${opponents}`
   const shownKey = useDeferredValue(filterKey)
   const pending = shownKey !== filterKey
   // Likewise a section: the index marks it at once, and a section opened for the first time draws after that frame.
   // It also opens with no section drawn, so arriving here from another page paints first.
   const shownTab = useDeferredValue<Tab | null>(tab, null)
-  const [shownClass, shownSide, shownPeriod] = shownKey.split('|') as [string, Side | 'both', PeriodId]
+  const [shownClass, shownSide, shownPeriod, shownOpponents] = shownKey.split('|') as [string, Side | 'both', PeriodId, Opponents]
   const periodDays = PERIODS.find((p) => p.id === shownPeriod)!.days
 
   // One entry per filter tried, so going back to a filter finds the same arrays
   // and every section's cached numbers with them.
-  const views = useMemo(() => new Map<string, FilteredView>(), [facts, games, summaryById, byUuid])
+  const views = useMemo(() => new Map<string, FilteredView>(), [facts, games, summaryById, byUuid, titles])
   const view = useMemo((): FilteredView | null => {
     if (!facts || !games) return null
     let v = views.get(shownKey)
     if (!v) {
-      const shown = applyFilter(facts, { timeClass: shownClass, side: shownSide, since: periodDays === null ? null : Math.floor(Date.now() / 1000) - periodDays * DAY })
+      const matching = applyFilter(facts, { timeClass: shownClass, side: shownSide, since: periodDays === null ? null : Math.floor(Date.now() / 1000) - periodDays * DAY })
+      // Until the titled lists are read there is nobody to narrow to.
+      const shown = shownOpponents === 'titled' ? againstTitled(matching, titles ?? new Map()) : matching
       // Reviewed games in the filter, so engine stats follow the filters too.
       const reviewed = shown.flatMap((f) => {
         const summary = summaryById.get(f.id)
@@ -150,7 +157,10 @@ export function InsightsScreen({ username, onOpen }: Props) {
       views.set(shownKey, v)
     }
     return v
-  }, [views, shownKey, facts, games, summaryById, byUuid, shownClass, shownSide, periodDays])
+  }, [views, shownKey, facts, games, summaryById, byUuid, shownClass, shownSide, periodDays, shownOpponents, titles])
+
+  // What a section sees when it looks past the period: every game, or every game against a titled player.
+  const history = useMemo(() => (facts && shownOpponents === 'titled' ? againstTitled(facts, titles ?? new Map()) : facts), [facts, shownOpponents, titles])
 
   const ratingClass = shownClass === 'all' ? (timeClasses[0]?.[0] ?? 'blitz') : shownClass
   const clockGames = view && (shownClass === 'all' ? derived(view.shown, `class:${ratingClass}`, () => view.shown.filter((g) => g.timeClass === ratingClass)) : view.shown)
@@ -213,7 +223,7 @@ export function InsightsScreen({ username, onOpen }: Props) {
     )
   }
 
-  if (!facts || !view || !clockGames) {
+  if (!facts || !history || !view || !clockGames) {
     return (
       <main className="insights-status">
         <h1>{username}</h1>
@@ -238,11 +248,11 @@ export function InsightsScreen({ username, onOpen }: Props) {
   }
 
   const sections: Record<Tab, ReactNode> = {
-    summary: <Summary games={view.shown} history={facts} ratingClass={ratingClass} reviewed={view.reviewed} onDrill={setDrill} />,
+    summary: <Summary games={view.shown} history={history} ratingClass={ratingClass} reviewed={view.reviewed} onDrill={setDrill} />,
     openings: (
       <Openings key={openingFocus ?? ''} games={view.shown} filterSide={shownSide === 'both' ? null : shownSide} onDrill={setDrill} focus={openingFocus} summaries={summaryById} />
     ),
-    results: <Results games={view.shown} reviewed={view.reviewed} onDrill={setDrill} />,
+    results: <Results games={view.shown} reviewed={view.reviewed} titles={titles} titlesFailed={titlesFailed} onDrill={setDrill} />,
     clock: <Clock games={clockGames} timeClass={ratingClass} onDrill={setDrill} />,
     activity: <ActivitySection games={view.shown} onDrill={setDrill} />,
     geography: <Geography games={view.shown} history={facts} onDrill={setDrill} />,
@@ -255,7 +265,7 @@ export function InsightsScreen({ username, onOpen }: Props) {
           batch={batch?.progress ?? null}
           onBatch={startBatch}
           onStop={stopBatch}
-          history={facts}
+          history={history}
           onDrill={setDrill}
           onOpening={openOpening}
         />
@@ -283,12 +293,21 @@ export function InsightsScreen({ username, onOpen }: Props) {
           />
           <ChoiceRow<Side | 'both'> label="Playing" value={side} onChange={setSide} options={colourOptions('both')} />
           <ChoiceRow label="Period" value={period} onChange={setPeriod} options={PERIODS.map((p) => ({ id: p.id, label: p.name.replace('Last ', '') }))} />
+          <ChoiceRow<Opponents>
+            label="Opponents"
+            value={opponents}
+            onChange={setOpponents}
+            options={[
+              { id: 'all', label: 'Anyone', title: 'Games against any opponent' },
+              { id: 'titled', label: 'Titled', title: 'Only games against players who hold a title now: GM, IM, FM, NM, CM and the women’s titles' },
+            ]}
+          />
         </div>
       </header>
 
       {view.shown.length > 0 && (
         <div className={`insights-strip ${pending ? 'insights-pending' : ''}`}>
-          <Kpis games={view.shown} history={facts} periodDays={periodDays} ratingClass={ratingClass} onDrill={setDrill} />
+          <Kpis games={view.shown} history={history} periodDays={periodDays} ratingClass={ratingClass} onDrill={setDrill} />
         </div>
       )}
 
@@ -320,7 +339,13 @@ export function InsightsScreen({ username, onOpen }: Props) {
         </nav>
         <div className={`insights-body ${pending || shownTab !== tab ? 'insights-pending' : ''}`}>
           {view.shown.length === 0 ? (
-            <p className="dim">No games match these filters.</p>
+            <p className="dim">
+              {shownOpponents !== 'titled' || titles
+                ? 'No games match these filters.'
+                : titlesFailed
+                  ? 'chess.com’s lists of titled players couldn’t be read. Try again in a minute.'
+                  : 'Reading chess.com’s lists of titled players'}
+            </p>
           ) : (
             TABS.filter((t) => kept.current[t.id] !== undefined).map((t) => (
               <Activity key={t.id} mode={shownTab === t.id ? 'visible' : 'hidden'}>
@@ -340,7 +365,7 @@ function capitalise(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
-function readSaved(): { tab?: string; timeClass?: string; side?: Side | 'both'; period?: string } {
+function readSaved(): { tab?: string; timeClass?: string; side?: Side | 'both'; period?: string; opponents?: string } {
   try {
     return JSON.parse(localStorage.getItem('insights') ?? '{}')
   } catch {
