@@ -1,8 +1,8 @@
 import { fetchArchives, fetchMonth, type ChessComGame } from '../chesscom/api'
 import type { GameFacts } from './facts'
 
-// A player's whole chess.com history, one IndexedDB record per month. Past
-// months never change, so only the current month is refetched.
+// A player's whole chess.com history, one IndexedDB record per month. A month
+// that has closed never changes, so only the open ones are refetched.
 
 const DB = 'chess-app-history'
 const STORE = 'months'
@@ -44,10 +44,17 @@ async function put(db: IDBDatabase | null, store: string, entries: [key: string,
   })
 }
 
-/** True when the archive URL is for the current calendar month (its games can still change). */
-export function isCurrentMonth(archiveUrl: string, now = new Date()): boolean {
+/**
+ * True when a copy of this month fetched at `fetchedAt` (ms) has every game the
+ * month will ever have. chess.com files a game under its month on the Pacific
+ * coast, so a month takes games until eight hours after it ends in UTC; twelve
+ * leaves room. Going by the date here instead froze the month ten hours early
+ * in Israel, and every game of that stretch was never fetched.
+ */
+export function isClosed(archiveUrl: string, fetchedAt: number): boolean {
   const [year, month] = archiveUrl.split('/').slice(-2).map(Number)
-  return year === now.getFullYear() && month === now.getMonth() + 1
+  // `month` counts from 1, so as a Date month it is already the one after.
+  return fetchedAt >= Date.UTC(year, month, 1, 12)
 }
 
 const sortNewestFirst = (games: ChessComGame[]) => games.sort((a, b) => b.endTime - a.endTime)
@@ -64,8 +71,8 @@ export async function loadHistory(
   let done = 0
   for (const url of archives) {
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
-    let rec = isCurrentMonth(url) ? null : await get<MonthRecord>(db, STORE, url)
-    if (!rec) {
+    let rec = await get<MonthRecord>(db, STORE, url)
+    if (!rec || !isClosed(url, rec.fetchedAt)) {
       rec = { url, games: await fetchMonth(url), fetchedAt: Date.now() }
       await put(db, STORE, [[url, rec]])
     }
