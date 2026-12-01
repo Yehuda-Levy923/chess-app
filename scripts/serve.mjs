@@ -35,7 +35,8 @@ const types = {
 /** The file under `base` this URL path names, or null if it's outside it or isn't a file. */
 function fileIn(base, urlPath) {
   const path = normalize(join(base, decodeURIComponent(urlPath)))
-  if (path !== base && !path.startsWith(base + sep)) return null
+  // `root` comes from a directory URL and already ends in a separator; `dist` doesn't.
+  if (!path.startsWith(base.endsWith(sep) ? base : base + sep)) return null
   try {
     const stat = statSync(path)
     return stat.isFile() ? { path, stat } : null
