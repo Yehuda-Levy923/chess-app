@@ -49,6 +49,9 @@ const HistoryContext = createContext<History>(empty)
  */
 const FACTS_BUILD = import.meta.env.DEV ? null : import.meta.url
 
+/** Coming back to the window asks chess.com for new games no more often than this. */
+const RECHECK_MS = 60_000
+
 /** Same games in the same order: a refresh that found nothing new. */
 function sameGames(a: ChessComGame[], b: ChessComGame[]): boolean {
   return a.length === b.length && a.every((g, i) => g.uuid === b[i].uuid)
@@ -84,23 +87,45 @@ export function HistoryProvider({ username, children }: { username: string; chil
     // adds anything. With a cached copy on screen a failed refresh keeps it.
     let fromCache = false
     let refreshed = false
+    let loading = false
+    let askedAt = 0
     loadCachedHistory(username).then((g) => {
       if (abort.signal.aborted || refreshed || !g?.length) return
       fromCache = true
       setGames(g)
     })
-    loadHistory(username, (d, t) => !fromCache && setProgress([d, t]), abort.signal)
-      .then((g) => {
-        if (abort.signal.aborted) return
-        refreshed = true
-        setGames((old) => (old && sameGames(old, g) ? old : g))
-      })
-      .catch((e) => {
-        if (abort.signal.aborted) return
-        if (fromCache) console.error(e)
-        else setError(e instanceof ChessComError ? e.message : String(e))
-      })
-    return () => abort.abort()
+    const load = () => {
+      loading = true
+      askedAt = Date.now()
+      loadHistory(username, (d, t) => !fromCache && !refreshed && setProgress([d, t]), abort.signal)
+        .then((g) => {
+          if (abort.signal.aborted) return
+          refreshed = true
+          setError(null)
+          setGames((old) => (old && sameGames(old, g) ? old : g))
+        })
+        .catch((e) => {
+          if (abort.signal.aborted) return
+          if (fromCache || refreshed) console.error(e)
+          else setError(e instanceof ChessComError ? e.message : String(e))
+        })
+        .finally(() => {
+          loading = false
+        })
+    }
+    load()
+    // Games played while the app was left open: coming back to its window asks chess.com again.
+    const onReturn = () => {
+      if (document.visibilityState !== 'visible' || loading || Date.now() - askedAt < RECHECK_MS) return
+      load()
+    }
+    window.addEventListener('focus', onReturn)
+    document.addEventListener('visibilitychange', onReturn)
+    return () => {
+      abort.abort()
+      window.removeEventListener('focus', onReturn)
+      document.removeEventListener('visibilitychange', onReturn)
+    }
   }, [username])
 
   // Facts already worked out, by game id, for this player: a refresh that adds
