@@ -18,6 +18,8 @@ import { ReviewScreen } from './ui/ReviewScreen'
 import { Sidebar, type View } from './ui/Sidebar'
 import { ShortcutSheet, type Shortcut } from './ui/ShortcutSheet'
 import { setSoundEnabled } from './ui/sound'
+import { ClockHome } from './tries/clock/ClockHome'
+import { DeskHome } from './tries/desk/DeskHome'
 
 // Per-viewer conveniences only; the app works without them.
 function remembered(key: string, fallback: string): string {
@@ -41,6 +43,9 @@ const LOWEST_DEPTH = 16
 const VIEWS: View[] = ['home', 'games', 'practice', 'insights', 'play', 'analysis']
 /** Pages that work before a chess.com username is set */
 const OPEN_VIEWS: View[] = ['home', 'play', 'analysis']
+
+/** A design try to show in place of a page, picked with ?try= in the address. */
+const TRY = new URLSearchParams(location.search).get('try')
 
 export default function App() {
   const [username, setUsername] = useState(() => remembered('username', ''))
@@ -171,8 +176,10 @@ function Shell({ username, depth, onUsername, onSettings }: ShellProps) {
   const latest = facts?.find((f) => f.rated) ?? null
   const rating = latest ? { value: latest.myRating, timeClass: latest.timeClass } : null
 
+  const tryHome = (TRY === 'clock' || TRY === 'desk') && view === 'home' && !!username
   const page = (v: View, node: ReactNode) =>
-    visited.has(v) && (
+    visited.has(v) &&
+    !(tryHome && v === 'home') && (
       <div key={v} hidden={view !== v}>
         <PageVisible.Provider value={view === v && !game}>
           <PageBoundary name={v[0].toUpperCase() + v.slice(1)}>{node}</PageBoundary>
@@ -187,8 +194,21 @@ function Shell({ username, depth, onUsername, onSettings }: ShellProps) {
           <ReviewScreen game={game} local={local} username={username} depth={depth} startPly={startPly} onBack={() => setGame(null)} />
         </PageBoundary>
       )}
-      {shortcutsOpen && !game && <ShortcutSheet groups={shortcutsFor(view)} onClose={closeShortcuts} />}
-      <div className="shell" hidden={!!game}>
+      {shortcutsOpen && !game && <ShortcutSheet groups={tryHome ? [tryShortcuts(), ...APP_SHORTCUTS.filter(([name]) => name !== 'Home')] : shortcutsFor(view)} onClose={closeShortcuts} />}
+      {tryHome && (
+        <div hidden={!!game}>
+          <PageVisible.Provider value={!game}>
+            <PageBoundary name="Home">
+              {TRY === 'desk' ? (
+                <DeskHome username={username} depth={depth} onOpen={openGame} onView={setView} onSettings={onSettings} onShortcuts={() => setShortcutsOpen(true)} />
+              ) : (
+                <ClockHome username={username} depth={depth} onOpen={openGame} onView={setView} onSettings={onSettings} />
+              )}
+            </PageBoundary>
+          </PageVisible.Provider>
+        </div>
+      )}
+      <div className="shell" hidden={!!game || tryHome}>
         <Sidebar view={view} onView={setView} username={username} rating={username ? rating : null} onSettings={onSettings} />
         <div className="shell-main">
           {page('home', <HomeScreen username={username} onUsername={onUsername} onOpen={openGame} onView={setView} onPractice={practise} depth={depth} />)}
@@ -231,6 +251,21 @@ function shortcutsFor(view: View): [string, Shortcut[]][] {
   const own = PAGE_SHORTCUTS[view] ?? []
   return [...APP_SHORTCUTS.filter(([name]) => own.includes(name)), ...APP_SHORTCUTS.filter(([name]) => !own.includes(name))]
 }
+
+/** The keys of the try in view: only the second one can take a wrong move back. */
+const tryShortcuts = (): [string, Shortcut[]] => [CLOCK_SHORTCUTS[0], CLOCK_SHORTCUTS[1].filter(([keys]) => TRY === 'desk' || keys[0] !== 'Backspace')]
+
+const CLOCK_SHORTCUTS: [string, Shortcut[]] = [
+  'Home',
+  [
+    [['Space'], 'Run the game on or stop it; the next move to find once one is answered'],
+    [['←', '→'], 'Back or forward a move'],
+    [['↑', '↓'], 'Previous or next of the latest games'],
+    [['S'], 'Show the move'],
+    [['Backspace'], 'Take a wrong move back'],
+    [['Enter'], 'Open the review'],
+  ],
+]
 
 const PAGE_SHORTCUTS: Partial<Record<View, string[]>> = {
   home: ['Home'],

@@ -1,0 +1,769 @@
+/* A try at Home as a digital tournament clock. The page is the clock's case, in the wine red of
+   the one on every club table; whatever is measured sits on its grey-green LCD in dark segments. */
+
+.dgt {
+  --case: #6a1c29;
+  --case-deep: #4d121d;
+  --legend: #f4eadb;
+  --legend-dim: #e0c4bc;
+  --lcd: #b9bda6;
+  --lcd-ink: #1a1e18;
+  --lcd-dim: rgb(26 30 24 / 0.66);
+  --lcd-ghost: rgb(26 30 24 / 0.075);
+  --lever: #dcd8cf;
+  --rubber: #2a2326;
+  --board: min(calc(100vh - 216px), 46vw);
+
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr);
+  gap: 24px;
+  padding: 18px 28px 18px 20px;
+  overflow: hidden;
+  background: var(--case);
+  color: var(--legend);
+  font-family: var(--font);
+}
+
+.dgt button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.dgt button:focus {
+  outline: none;
+}
+
+.dgt button:focus-visible {
+  outline: 2px solid var(--legend);
+  outline-offset: 2px;
+}
+
+.lcd {
+  border-radius: 4px;
+  background: var(--lcd);
+  color: var(--lcd-ink);
+  box-shadow:
+    inset 0 2px 0 rgb(0 0 0 / 0.16),
+    0 0 0 3px var(--case-deep);
+}
+
+.dgt .lcd button:focus-visible {
+  outline-color: var(--lcd-ink);
+  outline-offset: -2px;
+}
+
+.lcd-note {
+  font-size: 12px;
+  color: var(--lcd-dim);
+}
+
+.seg {
+  display: inline-flex;
+  flex: none;
+  transform: skewX(-4deg);
+}
+
+.seg svg {
+  display: block;
+  fill: var(--lcd-ink);
+}
+
+.seg .off {
+  fill: var(--lcd-ghost);
+}
+
+/* ---------- the rail: pages, where you stand, what costs most ---------- */
+
+.dgt-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 26px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dgt-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.dgt-nav button,
+.dgt-settings {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--legend-dim);
+  font-size: 16px;
+}
+
+.dgt-settings {
+  align-self: flex-start;
+}
+
+.dgt-nav button:hover,
+.dgt-settings:hover {
+  color: var(--legend);
+}
+
+/* The page you are on is lit, like the legend of the mode a clock is in. */
+.dgt-nav button.on {
+  background: var(--lcd);
+  color: var(--lcd-ink);
+  font-weight: 700;
+}
+
+.dgt-nav-gap {
+  flex: 1;
+}
+
+.dgt-legend {
+  margin: 0;
+  color: var(--legend-dim);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+/* Where you stand: the rating, printed on the case, over its last thirty days. */
+.dgt-standing {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 8px;
+}
+
+.dgt-standing-now {
+  margin: 0;
+  font-size: 15px;
+}
+
+.dgt-standing-figure {
+  font-size: 44px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: -0.01em;
+}
+
+.dgt-trace {
+  position: relative;
+  width: 168px;
+  height: 62px;
+  margin: 2px 0;
+}
+
+.dgt-trace svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.dgt-trace path {
+  fill: none;
+  stroke-linejoin: round;
+}
+
+.dgt-trace .was {
+  stroke: var(--legend-dim);
+  stroke-width: 1.25;
+  opacity: 0.7;
+}
+
+/* Since you were last here. */
+.dgt-trace .since {
+  stroke: var(--legend);
+  stroke-width: 2.75;
+}
+
+.dgt-trace-high,
+.dgt-trace-low {
+  position: absolute;
+  left: 0;
+  padding-right: 3px;
+  background: var(--case);
+  color: var(--legend-dim);
+  font-size: 11px;
+  line-height: 12px;
+}
+
+.dgt-trace-high {
+  top: 1px;
+}
+
+.dgt-trace-low {
+  bottom: 1px;
+}
+
+/* The one thing costing most: what you score against what your ratings say, on one bar. */
+.dgt-leak {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 0 0 8px;
+  border: 0;
+  background: none;
+  color: var(--legend);
+  text-align: left;
+}
+
+.dgt-leak-title {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.dgt-leak:hover .dgt-leak-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dgt-leak-bar {
+  position: relative;
+  width: 168px;
+  height: 12px;
+  margin: 2px 0;
+  background: var(--case-deep);
+}
+
+.dgt-leak-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--legend);
+}
+
+/* What your ratings say you should score. */
+.dgt-leak-bar b {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--lcd);
+}
+
+/* The run of answers: a block an answer, filled when the move was found first try. */
+.dgt-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 8px;
+}
+
+.dgt-form-run {
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  gap: 2px;
+  width: 168px;
+  height: 12px;
+}
+
+.dgt-form-run i {
+  box-shadow: inset 0 0 0 1.5px var(--legend-dim);
+}
+
+.dgt-form-run i.found {
+  background: var(--legend);
+  box-shadow: none;
+}
+
+/* ---------- the table: board, clock, list, landscape ---------- */
+
+.dgt-table {
+  display: grid;
+  grid-template-columns: var(--board) minmax(0, 1fr);
+  grid-template-rows: var(--board) minmax(0, 1fr);
+  gap: 14px 28px;
+  min-height: 0;
+  animation: dgt-set 150ms ease-out;
+}
+
+/* Another game put on the table. */
+@keyframes dgt-set {
+  from {
+    opacity: 0.35;
+  }
+}
+
+.dgt-board {
+  width: var(--board);
+  height: var(--board);
+  box-shadow: 0 0 0 5px var(--case-deep);
+}
+
+.dgt-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The lever tips toward whoever has just moved, as it does when they press it. Pressing it runs the game. */
+.dgt-lever {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.dgt-lever-bar {
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  top: 3px;
+  display: grid;
+  place-items: center;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--lever);
+  transition: transform 130ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* The pads at either end, where a hand comes down. */
+.dgt-lever-bar::before,
+.dgt-lever-bar::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 64px;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--rubber);
+}
+
+.dgt-lever-bar::before {
+  left: 0;
+}
+
+.dgt-lever-bar::after {
+  right: 0;
+}
+
+.dgt-clock.mine .dgt-lever-bar {
+  transform: rotate(1.7deg);
+}
+
+.dgt-clock.theirs .dgt-lever-bar {
+  transform: rotate(-1.7deg);
+}
+
+.dgt-clock.over .dgt-lever-bar {
+  transform: none;
+}
+
+.dgt-lever:active .dgt-lever-bar {
+  top: 5px;
+}
+
+/* What it rocks on. */
+.dgt-lever-pivot {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  margin-left: -11px;
+  border: 11px solid transparent;
+  border-top: 0;
+  border-bottom: 11px solid var(--case-deep);
+}
+
+.dgt-lever-bar .run {
+  border: 6px solid transparent;
+  border-left: 10px solid #241a1c;
+  border-right: 0;
+}
+
+.dgt-lever-bar .stop {
+  width: 10px;
+  height: 10px;
+  background: #241a1c;
+}
+
+/* A move found: the figures go out and come back, twice. */
+@keyframes dgt-hit {
+  0%,
+  40% {
+    opacity: 0.12;
+  }
+  20%,
+  60%,
+  100% {
+    opacity: 1;
+  }
+}
+
+.dgt-face.hit .seg {
+  animation: dgt-hit 520ms steps(1, end);
+}
+
+.dgt-face {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  gap: 12px;
+  padding: 11px 18px 12px;
+}
+
+.dgt-half {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+}
+
+.dgt-half.right {
+  align-items: flex-end;
+}
+
+.dgt-half-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dgt-half-who {
+  font-weight: 700;
+}
+
+.dgt-flag {
+  font-weight: 700;
+}
+
+.dgt-fuel {
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  gap: 2px;
+  width: 100%;
+  height: 8px;
+}
+
+.dgt-half.right .dgt-fuel {
+  direction: rtl;
+}
+
+.dgt-fuel i {
+  background: var(--lcd-ghost);
+}
+
+.dgt-fuel i.on {
+  background: var(--lcd-ink);
+}
+
+.dgt-face-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 15px;
+}
+
+/* What the coach says is printed on the case, in the face chess books are set in. Its rows keep
+   their height whatever they say, so nothing under them moves. */
+.dgt-coach {
+  display: grid;
+  grid-template-rows: 40px 30px 26px;
+}
+
+.dgt-line,
+.dgt-worth {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-book);
+  font-variant-numeric: lining-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: dgt-say 130ms ease-out;
+}
+
+.dgt-line {
+  font-size: clamp(25px, 2.1vw, 31px);
+  line-height: 40px;
+}
+
+.dgt-worth {
+  font-size: 20px;
+  line-height: 30px;
+}
+
+@keyframes dgt-say {
+  from {
+    opacity: 0.3;
+  }
+}
+
+.dgt-sub {
+  margin: 0;
+  color: var(--legend-dim);
+  font-size: 14px;
+  line-height: 26px;
+}
+
+/* The clock's keys, in a strip under its display. */
+.dgt-keys {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin-top: 3px;
+  border-radius: 0 0 4px 4px;
+  background: var(--case-deep);
+  box-shadow: 0 0 0 3px var(--case-deep);
+}
+
+.dgt-keys button {
+  height: 34px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 0;
+  border-left: 1px solid rgb(244 234 219 / 0.16);
+  background: none;
+  color: var(--legend);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dgt-keys button:first-child {
+  border-left: 0;
+}
+
+.dgt-keys button:hover {
+  background: rgb(244 234 219 / 0.08);
+}
+
+.dgt-keys button.lead {
+  background: var(--lever);
+  color: #241a1c;
+  font-weight: 700;
+}
+
+.dgt-keys button:active {
+  background: var(--lcd);
+  color: var(--lcd-ink);
+}
+
+/* The latest games, printed on the case: a ruled list, the one on the table in reverse. */
+.dgt-games {
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+}
+
+.dgt-games li + li {
+  border-top: 1px solid rgb(244 234 219 / 0.17);
+}
+
+.dgt-games button {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1.15fr) minmax(64px, 1fr) 66px 46px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--legend);
+  font-size: 14px;
+  text-align: left;
+}
+
+.dgt-games button:hover {
+  background: rgb(244 234 219 / 0.08);
+}
+
+.dgt-games button.on {
+  background: var(--legend);
+  color: #3a0f18;
+}
+
+.dgt-game-score {
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.dgt-game-opp {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dgt-game-elo {
+  font-weight: 400;
+  opacity: 0.72;
+}
+
+.dgt-mini {
+  width: 100%;
+  height: 21px;
+  fill: currentColor;
+}
+
+.dgt-game-find,
+.dgt-game-when {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.dgt-game-find {
+  font-weight: 700;
+}
+
+.dgt-game-when {
+  text-align: right;
+  opacity: 0.72;
+}
+
+/* ---------- the game on the LCD, a column a move ---------- */
+
+.dgt-land {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr);
+  padding: 31px 14px 24px 0;
+}
+
+.dgt-land-key {
+  position: relative;
+}
+
+.dgt-land-key span {
+  position: absolute;
+  right: 10px;
+  color: var(--lcd-dim);
+  font-size: 11px;
+  line-height: 12px;
+  white-space: nowrap;
+}
+
+.dgt-land-plot {
+  position: relative;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.dgt-land-plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.dgt-land-plot .line {
+  fill: var(--lcd-dim);
+}
+
+.dgt-land-plot g.on rect {
+  fill: var(--lcd-ink);
+}
+
+.dgt-land-plot g.off rect {
+  fill: rgb(26 30 24 / 0.16);
+}
+
+.dgt-land-mark {
+  position: absolute;
+  top: -25px;
+  transform: translateX(-50%);
+  min-width: 20px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--lcd-dim);
+  color: var(--lcd-dim);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+/* A move still to find is lit; one found is only outlined. */
+.dgt-land-mark.open {
+  background: var(--lcd-ink);
+  box-shadow: none;
+  color: var(--lcd);
+}
+
+.dgt-land-mark.on {
+  outline: 2px solid var(--lcd-ink);
+  outline-offset: 2px;
+}
+
+.dgt-land-mark:focus {
+  outline: 2px solid var(--lcd-ink);
+  outline-offset: 2px;
+}
+
+/* How far the engine has read: a bar growing along the top of the display. */
+.dgt-land-reading {
+  position: absolute;
+  top: -14px;
+  left: 0;
+  height: 5px;
+  background: var(--lcd-ink);
+  transition: width 200ms linear;
+}
+
+/* Where the board is: a pointer in the case's own red, laid over the display. */
+.dgt-land-now {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--case);
+  pointer-events: none;
+}
+
+.dgt-land-now span {
+  position: absolute;
+  top: 100%;
+  left: 1.5px;
+  padding: 1px 5px 2px;
+  background: var(--case);
+  color: var(--legend);
+  font-size: 11px;
+  line-height: 13px;
+  white-space: nowrap;
+}
+
+.dgt-wait {
+  place-items: center;
+  grid-template-rows: 1fr;
+}
+
+.dgt-wait-lcd {
+  padding: 16px 22px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dgt-lever-bar {
+    transition: none;
+  }
+
+  .dgt-face.hit .seg,
+  .dgt-table,
+  .dgt-line,
+  .dgt-worth {
+    animation: none;
+  }
+}

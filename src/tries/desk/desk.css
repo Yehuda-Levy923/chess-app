@@ -1,0 +1,912 @@
+/* A second try at Home, with nothing dressed as an object. Three fields of colour: a black rail
+   for where you stand and the work to do, a cool light page for the game on the table, and one
+   yellow kept for the question being asked. Figures are in the DIN face, chess sentences in the
+   book face. Nothing here imitates a clock or a display: the times are figures, the game a chart. */
+
+.dsk {
+  --page: #e3e6ea;
+  --ink: #0f131a;
+  --ink-2: #454e5a;
+  --rule: rgb(15 19 26 / 0.17);
+  /* The rail's blue is the cover blue of a chess yearbook; with the yellow it stays apart for a colour-blind eye. */
+  --rail: #1f3d99;
+  --rail-ink: #f3f5f7;
+  --rail-dim: rgb(243 245 247 / 0.78);
+  --rail-rule: rgb(243 245 247 / 0.26);
+  --spot: #ffd42a;
+  --board: min(calc(100vh - 204px), 46vw);
+
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 244px minmax(0, 1fr);
+  gap: 24px;
+  padding-right: 28px;
+  overflow: hidden;
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--font);
+}
+
+.dsk button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.dsk button:focus {
+  outline: none;
+}
+
+.dsk button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.dsk .dsk-rail button:focus-visible {
+  outline-color: var(--spot);
+}
+
+.dsk-note {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.dsk-legend {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+/* ---------- the rail: pages, where you stand, what costs most, the moves to find ---------- */
+
+.dsk-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 22px;
+  min-width: 0;
+  min-height: 0;
+  padding: 18px 16px 14px;
+  background: var(--rail);
+  color: var(--rail-ink);
+}
+
+.dsk-rail .dsk-legend {
+  color: var(--rail-dim);
+}
+
+.dsk-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.dsk-nav button,
+.dsk-settings {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: var(--rail-dim);
+  font-size: 16px;
+}
+
+.dsk-foot {
+  display: flex;
+  gap: 10px;
+}
+
+.dsk-nav button:hover,
+.dsk-settings:hover {
+  color: var(--rail-ink);
+}
+
+.dsk-nav button.on {
+  background: var(--rail-ink);
+  color: var(--rail);
+  font-weight: 700;
+}
+
+.dsk-standing {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-left: 8px;
+}
+
+/* Where you stand, as one sentence in the book face with the rating itself in the figure face. */
+.dsk-standing-say {
+  margin: 0;
+  color: var(--rail-ink);
+  font-family: var(--font-book);
+  font-size: 16px;
+  line-height: 1.32;
+}
+
+.dsk-standing-say b {
+  font-family: var(--font);
+  font-size: 25px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.dsk-standing-class {
+  text-transform: capitalize;
+}
+
+.dsk-trace {
+  position: relative;
+  width: 176px;
+  height: 62px;
+  margin-bottom: 13px;
+}
+
+.dsk-trace svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.dsk-trace path {
+  fill: none;
+  stroke-linejoin: round;
+}
+
+.dsk-trace .was {
+  stroke: var(--rail-dim);
+  stroke-width: 1.25;
+}
+
+/* Since you were last here. */
+.dsk-trace .since {
+  stroke: var(--rail-ink);
+  stroke-width: 2.75;
+}
+
+.dsk-trace-high,
+.dsk-trace-low {
+  position: absolute;
+  left: 0;
+  padding-right: 3px;
+  background: var(--rail);
+  color: var(--rail-dim);
+  font-size: 11px;
+  line-height: 12px;
+}
+
+/* Where the last visit was, marked on the trace itself. */
+.dsk-trace .tick {
+  stroke: var(--rail-dim);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.dsk-trace-since {
+  position: absolute;
+  top: 100%;
+  transform: translateX(-50%);
+  color: var(--rail-dim);
+  font-size: 11px;
+  line-height: 13px;
+  white-space: nowrap;
+}
+
+.dsk-trace-high {
+  top: 1px;
+}
+
+.dsk-trace-low {
+  bottom: 1px;
+}
+
+.dsk-leak {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding-left: 8px;
+}
+
+.dsk-leak button {
+  margin-top: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rail-ink);
+  font-size: 14px;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dsk-leak button[aria-pressed='true'] {
+  font-weight: 700;
+}
+
+.dsk-leak-title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* The work, as a scoresheet writes moves: the number, the move, then what was found or who it was against. */
+.dsk-record {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding-left: 8px;
+}
+
+/* The room the list has; the list itself takes as many whole lines of it as fit. */
+.dsk-record-room {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The whole list is there to scroll through. */
+.dsk-record ol {
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--rail-ink);
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rail-dim) transparent;
+}
+
+.dsk-record li {
+  border-bottom: 1px solid var(--rail-rule);
+}
+
+/* Where the moves already tried begin. */
+.dsk-record li.tried:first-of-type,
+.dsk-record li:not(.tried) + li.tried {
+  border-top: 1px solid var(--rail-ink);
+}
+
+.dsk-record button {
+  display: grid;
+  grid-template-columns: 30px 58px minmax(0, 1fr);
+  align-items: baseline;
+  width: 100%;
+  height: 27px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rail-ink);
+  font-size: 15px;
+  text-align: left;
+}
+
+/* A move to find: its number, the piece and what it was, what it gave away, and against whom. */
+.dsk-record button.q {
+  grid-template-columns: 28px 38px 32px minmax(0, 1fr);
+  padding: 0 4px;
+}
+
+.dsk-record-cost {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The move being asked on the table. */
+.dsk-record li.on button {
+  background: var(--spot);
+  color: var(--ink);
+}
+
+.dsk-record li.on .dsk-record-no,
+.dsk-record li.on .dsk-record-who {
+  color: var(--ink);
+}
+
+.dsk-record button:hover {
+  background: rgb(243 245 247 / 0.1);
+}
+
+.dsk-record-no {
+  color: var(--rail-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.dsk-record-open {
+  font-weight: 700;
+}
+
+.dsk-record-who,
+.dsk-record-not {
+  overflow: hidden;
+  color: var(--rail-dim);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What you played in the game, beside what you found. */
+.dsk-record-played {
+  overflow: hidden;
+  color: var(--rail-dim);
+  white-space: nowrap;
+}
+
+.dsk-record-found {
+  font-weight: 700;
+}
+
+/* ---------- the table: board, clocks, question, list, the game ---------- */
+
+.dsk-table {
+  display: grid;
+  grid-template-columns: var(--board) minmax(0, 1fr);
+  grid-template-rows: var(--board) minmax(0, 1fr);
+  gap: 14px 28px;
+  min-height: 0;
+  padding: 18px 0;
+  animation: dsk-set 150ms ease-out;
+}
+
+@keyframes dsk-set {
+  from {
+    opacity: 0.4;
+  }
+}
+
+.dsk-board {
+  width: var(--board);
+  height: var(--board);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+.dsk-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The game the question comes from: the two clocks as they stood at the move on the board, then how it ended. */
+.dsk-context {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dsk-face {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 14px;
+  height: 30px;
+}
+
+.dsk-half {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsk-half.right {
+  flex-direction: row-reverse;
+}
+
+.dsk-half-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsk-half-who {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+/* Whose move it is, marked under that side's clock; the clock that ran out is struck through. */
+.dsk-half.move .dsk-figure {
+  box-shadow: inset 0 -3px 0 var(--ink);
+}
+
+.dsk-half.flagged .dsk-figure {
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+}
+
+.dsk-figure small {
+  font-size: 0.6em;
+}
+
+.dsk-figure {
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 30px;
+}
+
+@keyframes dsk-hit {
+  0%,
+  40% {
+    opacity: 0.15;
+  }
+  20%,
+  60%,
+  100% {
+    opacity: 1;
+  }
+}
+
+.dsk-face.hit .dsk-figure {
+  animation: dsk-hit 520ms steps(1, end);
+}
+
+.dsk-face-mid {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.dsk-face-no {
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 30px;
+}
+
+/* What can be done with the game on the table: plain words on one ruled line. */
+.dsk-keys {
+  display: flex;
+  gap: 22px;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--ink);
+}
+
+.dsk-keys button {
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.dsk-keys button:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.dsk-keys button.lead {
+  font-weight: 700;
+  box-shadow: inset 0 -4px 0 var(--spot);
+}
+
+.dsk-keys button:active {
+  color: var(--ink-2);
+}
+
+/* The question, what it was worth and why, in rows that keep their height. */
+.dsk-coach {
+  display: grid;
+  grid-template-rows: 46px 58px 27px;
+}
+
+.dsk-line,
+.dsk-worth,
+.dsk-why,
+.dsk-sub {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsk-line,
+.dsk-worth,
+.dsk-why {
+  font-family: var(--font-book);
+  font-variant-numeric: lining-nums;
+  animation: dsk-say 130ms ease-out;
+}
+
+.dsk-line {
+  padding-left: 9px;
+  margin-left: -9px;
+  font-size: clamp(26px, 2.2vw, 33px);
+  line-height: 46px;
+}
+
+/* The one yellow on the page: a question still open. */
+.dsk-line.open > span {
+  padding: 3px 9px 4px;
+  margin-left: -9px;
+  background: var(--spot);
+}
+
+/* One whole sentence, on two lines when it needs them. */
+.dsk-worth {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 19px;
+  line-height: 29px;
+  white-space: normal;
+}
+
+.dsk-why {
+  color: var(--ink-2);
+  font-size: 17px;
+  line-height: 27px;
+}
+
+.dsk-why-no {
+  margin-right: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsk-why button {
+  padding: 0 3px;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.dsk-why button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The move of the line that is on the board. */
+.dsk-why button.at {
+  background: var(--ink);
+  color: var(--rail-ink);
+}
+
+@keyframes dsk-say {
+  from {
+    opacity: 0.3;
+  }
+}
+
+.dsk-sub {
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 24px;
+}
+
+/* The latest games, ruled; the one on the table in reverse. */
+.dsk-games {
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--ink);
+  list-style: none;
+}
+
+.dsk-games li {
+  border-bottom: 1px solid var(--rule);
+}
+
+.dsk-games button {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1.15fr) minmax(64px, 1fr) 66px 46px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  text-align: left;
+}
+
+.dsk-games button:hover {
+  background: rgb(15 19 26 / 0.07);
+}
+
+.dsk-games button.on {
+  background: var(--ink);
+  color: var(--rail-ink);
+}
+
+.dsk-game-score {
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.dsk-game-opp {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsk-game-elo {
+  font-weight: 400;
+  opacity: 0.72;
+}
+
+.dsk-mini {
+  width: 100%;
+  height: 21px;
+  fill: currentColor;
+}
+
+/* A game nobody has reviewed yet, from its first reading. */
+.dsk-mini.first {
+  opacity: 0.5;
+}
+
+.dsk-game-find,
+.dsk-game-when {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.dsk-game-find {
+  font-weight: 700;
+}
+
+.dsk-game-when {
+  text-align: right;
+  opacity: 0.72;
+}
+
+/* ---------- the game, a column a move: above the line while you were ahead ---------- */
+
+.dsk-land {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr);
+  padding: 34px 0 22px;
+  border-top: 1px solid var(--ink);
+}
+
+.dsk-land-key {
+  position: relative;
+}
+
+.dsk-land-key span {
+  position: absolute;
+  left: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 12px;
+  white-space: nowrap;
+}
+
+.dsk-land-plot {
+  position: relative;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.dsk-land-plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.dsk-land-plot .line {
+  fill: var(--ink-2);
+}
+
+.dsk-land-plot g.on rect {
+  fill: var(--ink);
+}
+
+/* Moves the board hasn't reached. */
+.dsk-land-plot g.off rect {
+  fill: rgb(15 19 26 / 0.2);
+}
+
+/* Positions the full review hasn't reached: drawn hollow from the first reading, and filled as it gets to them. */
+.dsk-land-plot g.first rect {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.dsk-land-plot g.off.first rect {
+  stroke: rgb(15 19 26 / 0.3);
+}
+
+/* The game you would have had: a line at the answer's level, drawn out from its move to the end of the game. */
+.dsk-land-would {
+  position: absolute;
+  right: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.dsk-land-would i {
+  position: absolute;
+  inset: -1px 0 auto;
+  border-top: 2px solid var(--ink);
+  transform-origin: left;
+  animation: dsk-would 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.dsk-land-would > span {
+  position: absolute;
+  right: 0;
+  bottom: 3px;
+  padding: 0 0 0 5px;
+  background: var(--page);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 14px;
+  white-space: nowrap;
+  animation: dsk-say 300ms 500ms ease-out both;
+}
+
+/* Under the line when the answer still leaves you behind, so the label stays clear of the columns above it. */
+.dsk-land-would.under > span {
+  top: 3px;
+  bottom: auto;
+}
+
+@keyframes dsk-would {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* The lines from each mark to its move. */
+.dsk-land-plot .dsk-land-ties {
+  overflow: visible;
+  pointer-events: none;
+}
+
+.dsk-land-ties path {
+  fill: none;
+  stroke: var(--ink-2);
+  stroke-width: 1;
+}
+
+.dsk-land-plot .clock {
+  fill: none;
+  stroke: var(--ink);
+}
+
+.dsk-land-plot .clock.mine {
+  stroke-width: 2.5;
+}
+
+.dsk-land-plot .clock.theirs {
+  stroke-width: 1;
+}
+
+.dsk-land-plot .veil {
+  fill: rgb(227 230 234 / 0.74);
+}
+
+.dsk-land-plot .low {
+  stroke: var(--ink);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+
+/* Where your clock fell under 5% of its starting time. */
+.dsk-land-low {
+  position: absolute;
+  top: 60%;
+  padding-left: 4px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Near the end of the game the label sits on the other side of its line, inside the chart. */
+.dsk-land-low.left {
+  padding: 0 4px 0 0;
+  transform: translateX(-100%);
+}
+
+/* Each clock line's name, at its end. */
+.dsk-land-clock {
+  position: absolute;
+  right: 2px;
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 13px;
+  pointer-events: none;
+}
+
+.dsk-land-mark {
+  position: absolute;
+  top: -27px;
+  transform: translateX(-50%);
+  min-width: 22px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--ink-2);
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+/* A move still to find. */
+.dsk-land-mark.open {
+  background: var(--spot);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+  color: var(--ink);
+}
+
+.dsk-land-mark.on {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* As the page opens, the cursor runs along the game to the move being asked. */
+.dsk-land-now.sweep {
+  transition: left 800ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* Where the board is. */
+.dsk-land-now {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+  pointer-events: none;
+}
+
+.dsk-land-now span {
+  position: absolute;
+  top: 100%;
+  left: 1px;
+  padding: 1px 5px 2px;
+  background: var(--ink);
+  color: var(--rail-ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 13px;
+  white-space: nowrap;
+}
+
+.dsk-wait {
+  place-items: center;
+  grid-template-columns: 1fr;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsk-face.hit .dsk-figure,
+  .dsk-land-would i,
+  .dsk-land-would > span,
+  .dsk-table,
+  .dsk-line,
+  .dsk-worth,
+  .dsk-why {
+    animation: none;
+  }
+}
