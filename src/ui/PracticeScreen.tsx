@@ -39,7 +39,7 @@ export function PracticeScreen({ username, focus, onClearFocus, onOpen }: Props)
     const byId = new Map(facts.map((f) => [f.id, f]))
     return practicePool(summaries, (id) => byId.get(id) ?? null, focus?.ids)
   }, [facts, summaries, focus])
-  // Ordered once per pool, so solving one doesn't reshuffle the queue under you.
+  // Shuffled once per pool, so solving one doesn't reshuffle the queue under you.
   const order = useMemo(() => practiceOrder(pool, loadSolved()), [pool])
   const games = useMemo(() => new Set(pool.map((p) => p.gameId)).size, [pool])
 

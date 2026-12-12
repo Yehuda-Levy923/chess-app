@@ -44,6 +44,13 @@ describe('practiceOrder', () => {
   it('puts unsolved puzzles first', () => {
     const pool = practicePool([summary('old', 'xbxbx')], () => ({ side: 'white', endTime: 1 }))
     const order = practiceOrder(pool, new Set(['old:0']))
-    expect(order.map((p) => p.id)).toEqual(['old:2', 'old:4', 'old:0'])
+    expect(order.slice(0, 2).map((p) => p.id).sort()).toEqual(['old:2', 'old:4'])
+    expect(order[2].id).toBe('old:0')
+  })
+
+  it('shuffles within a group', () => {
+    const pool = practicePool([summary('old', 'xbxbx')], () => ({ side: 'white', endTime: 1 }))
+    const ids = (r: number) => practiceOrder(pool, new Set(), () => r).map((p) => p.id)
+    expect(ids(0)).not.toEqual(ids(0.99))
   })
 })

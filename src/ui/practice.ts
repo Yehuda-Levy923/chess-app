@@ -68,7 +68,16 @@ export function saveSolved(solved: Set<string>) {
   }
 }
 
-/** Unsolved first, keeping the pool's order within each group. */
-export function practiceOrder(pool: Puzzle[], solved: Set<string>): Puzzle[] {
-  return [...pool.filter((p) => !solved.has(p.id)), ...pool.filter((p) => solved.has(p.id))]
+/** Unsolved first, each group in random order so practice isn't predictable. */
+export function practiceOrder(pool: Puzzle[], solved: Set<string>, random: () => number = Math.random): Puzzle[] {
+  return [...shuffle(pool.filter((p) => !solved.has(p.id)), random), ...shuffle(pool.filter((p) => solved.has(p.id)), random)]
+}
+
+/** Fisher-Yates, in place. */
+function shuffle<T>(list: T[], random: () => number): T[] {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1))
+    ;[list[i], list[j]] = [list[j], list[i]]
+  }
+  return list
 }
