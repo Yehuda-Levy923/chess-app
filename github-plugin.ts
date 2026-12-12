@@ -1,13 +1,13 @@
 import { execFile } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { join } from 'node:path'
-import type { Plugin } from 'vite'
+import { join, normalize, sep } from 'node:path'
+import type { Connect, Plugin } from 'vite'
 import { encodeIds, fitting } from './src/github/gameIds.ts'
 
 // Lets the app hand reviews to the "Review games" GitHub workflow and fetch
 // the results, through the GitHub CLI you're signed in with: no token ever
-// reaches the browser. Dev server only (the app always runs under it).
+// reaches the browser. Works under the dev server and `vite preview`.
 //
 //   GET  /api/github/runs         recent runs, with job progress for running ones
 //   POST /api/github/review       { ids, username, depth }: review these games
@@ -74,41 +74,74 @@ export function githubPlugin(): Plugin {
   return {
     name: 'chess-app-github',
     configureServer(server) {
-      const root = server.config.root
-      // Every gh command here takes --repo; read the file each time so setting it up needs no restart.
-      const gh = (...args: string[]) => run('gh', [...args, ...repoArgs(root)], root)
-
-      server.middlewares.use('/api/github', async (req, res) => {
-        if (!allowed(req)) return send(res, 403, { error: 'Not allowed' })
-        try {
-          const path = (req.url ?? '').split('?')[0]
-          if (req.method === 'GET' && path === '/runs') return send(res, 200, await runs(gh, root))
-          if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' })
-
-          if (path === '/review') {
-            const body = await readBody(req)
-            const ids = (Array.isArray(body.ids) ? body.ids : []).filter((x): x is number => typeof x === 'number' && Number.isSafeInteger(x))
-            const username = typeof body.username === 'string' && /^[\w-]{1,40}$/.test(body.username) ? body.username : null
-            const depth = [16, 18, 20].includes(Number(body.depth)) ? Number(body.depth) : 16
-            if (!username || ids.length === 0) return send(res, 400, { error: 'No games to send' })
-            const sent = fitting(ids)
-            await gh('workflow', 'run', WORKFLOW, '-f', 'mode=review', '-f', `username=${username}`, '-f', `game_ids=${encodeIds(sent)}`, '-f', `depth=${depth}`, '-f', `shards=${shardsFor(sent.length)}`, '-f', 'since_days=0')
-            return send(res, 200, { sent: sent.length, left: ids.length - sent.length })
-          }
-          if (path === '/resummarize') {
-            await gh('workflow', 'run', WORKFLOW, '-f', 'mode=resummarize')
-            return send(res, 200, { started: true })
-          }
-          if (path === '/pull') {
-            const out = await run(process.execPath, ['scripts/pull-reviews.mjs'], root, 15 * 60_000)
-            return send(res, 200, { log: out.trim().split('\n').slice(-6) })
-          }
-          return send(res, 404, { error: 'Unknown endpoint' })
-        } catch (e) {
-          return send(res, 500, { error: e instanceof Error ? e.message : String(e) })
-        }
-      })
+      server.middlewares.use('/api/github', api(server.config.root))
     },
+    // The fast copy runs a production build under `vite preview`, which serves
+    // only dist/. The API and the downloaded reviews come from here instead.
+    configurePreviewServer(server) {
+      const root = server.config.root
+      server.middlewares.use('/api/github', api(root))
+      server.middlewares.use('/ci-reviews', serveDir(join(root, 'ci-reviews')))
+      server.middlewares.use('/calibration', serveDir(join(root, 'calibration')))
+    },
+  }
+}
+
+/** Files under `dir`, read fresh on every request so newly downloaded runs show up. */
+function serveDir(dir: string): Connect.NextHandleFunction {
+  return (req, res, next) => {
+    const rel = decodeURIComponent((req.url ?? '/').split('?')[0])
+    const file = normalize(join(dir, rel))
+    if (!file.startsWith(dir + sep)) return send(res, 403, { error: 'Not allowed' })
+    let size: number
+    try {
+      const st = statSync(file)
+      if (!st.isFile()) return next()
+      size = st.size
+    } catch {
+      res.statusCode = 404
+      return res.end()
+    }
+    res.setHeader('Content-Type', file.endsWith('.json') ? 'application/json' : 'application/octet-stream')
+    res.setHeader('Content-Length', String(size))
+    res.setHeader('Cache-Control', 'no-cache')
+    createReadStream(file).pipe(res)
+  }
+}
+
+function api(root: string): Connect.NextHandleFunction {
+  // Every gh command here takes --repo; read the file each time so setting it up needs no restart.
+  const gh = (...args: string[]) => run('gh', [...args, ...repoArgs(root)], root)
+
+  return async (req, res) => {
+    if (!allowed(req)) return send(res, 403, { error: 'Not allowed' })
+    try {
+      const path = (req.url ?? '').split('?')[0]
+      if (req.method === 'GET' && path === '/runs') return send(res, 200, await runs(gh, root))
+      if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' })
+
+      if (path === '/review') {
+        const body = await readBody(req)
+        const ids = (Array.isArray(body.ids) ? body.ids : []).filter((x): x is number => typeof x === 'number' && Number.isSafeInteger(x))
+        const username = typeof body.username === 'string' && /^[\w-]{1,40}$/.test(body.username) ? body.username : null
+        const depth = [16, 18, 20].includes(Number(body.depth)) ? Number(body.depth) : 16
+        if (!username || ids.length === 0) return send(res, 400, { error: 'No games to send' })
+        const sent = fitting(ids)
+        await gh('workflow', 'run', WORKFLOW, '-f', 'mode=review', '-f', `username=${username}`, '-f', `game_ids=${encodeIds(sent)}`, '-f', `depth=${depth}`, '-f', `shards=${shardsFor(sent.length)}`, '-f', 'since_days=0')
+        return send(res, 200, { sent: sent.length, left: ids.length - sent.length })
+      }
+      if (path === '/resummarize') {
+        await gh('workflow', 'run', WORKFLOW, '-f', 'mode=resummarize')
+        return send(res, 200, { started: true })
+      }
+      if (path === '/pull') {
+        const out = await run(process.execPath, ['scripts/pull-reviews.mjs'], root, 15 * 60_000)
+        return send(res, 200, { log: out.trim().split('\n').slice(-6) })
+      }
+      return send(res, 404, { error: 'Unknown endpoint' })
+    } catch (e) {
+      return send(res, 500, { error: e instanceof Error ? e.message : String(e) })
+    }
   }
 }
 

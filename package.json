@@ -6,12 +6,15 @@
   "scripts": {
     "predev": "node scripts/copy-stockfish.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/copy-stockfish.mjs",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
     "pull-reviews": "node scripts/pull-reviews.mjs",
-    "share": "node scripts/share.mjs"
+    "share": "node scripts/share.mjs",
+    "app": "node scripts/copy-stockfish.mjs && vite build && vite preview --port 5175 --strictPort",
+    "build:fast": "node scripts/copy-stockfish.mjs && vite build"
   },
   "dependencies": {
     "chess.js": "^1.4.0",

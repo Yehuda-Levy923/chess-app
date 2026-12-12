@@ -4,7 +4,7 @@ rem missing, then the app's packages, and puts a "Game review" shortcut on the
 rem Desktop. After that it just opens the app (the shortcut does the same).
 setlocal
 cd /d "%~dp0"
-title Game review
+title Game review (fast)
 
 where node >nul 2>nul
 if errorlevel 1 (
@@ -28,18 +28,18 @@ if not exist node_modules (
   )
 )
 
-if not exist "%USERPROFILE%\Desktop\Game review.lnk" (
+if not exist "%USERPROFILE%\Desktop\Game review (fast).lnk" (
   powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-    "$s = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop') + '\Game review.lnk');" ^
+    "$s = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop') + '\Game review (fast).lnk');" ^
     "$s.TargetPath = 'powershell.exe';" ^
     "$s.Arguments = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"%~dp0scripts\launch-app.ps1\"';" ^
     "$s.WorkingDirectory = '%~dp0';" ^
     "$s.IconLocation = '%~dp0scripts\app-icon.ico';" ^
     "$s.Save()"
-  echo Added a "Game review" shortcut to your Desktop.
+  echo Added a "Game review (fast)" shortcut to your Desktop.
 )
 
-echo Opening Game review...
+echo Opening Game review (fast)... The first start builds the app, which takes a few seconds.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\launch-app.ps1"
 exit /b 0
 
