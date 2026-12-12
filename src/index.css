@@ -444,12 +444,14 @@ tr[tabindex]:active {
 
 :root[data-theme='fire'] .firelight::before {
   background: linear-gradient(270deg, rgb(255 110 30 / 0.5) 0%, rgb(255 100 30 / 0.28) 40%, transparent 85%);
-  animation: flicker-a 3.7s linear infinite;
+  /* Steady, not flickering: an endlessly animated full-window blend layer
+     makes the browser re-blend the whole app every frame. */
+  opacity: 0.85;
 }
 
 :root[data-theme='fire'] .firelight::after {
   background: linear-gradient(0deg, rgb(255 80 10 / 0.35) 0%, transparent 60%);
-  animation: flicker-b 2.3s linear infinite;
+  opacity: 0.7;
 }
 
 @keyframes flicker-a {

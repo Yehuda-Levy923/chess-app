@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, type CSSProperties } from 'react'
 import { Chessboard, defaultArrowOptions, type Arrow, type PieceDropHandlerArgs, type PieceRenderObject } from 'react-chessboard'
 import type { Label } from '../review/types'
 import { boardById, PIECE_CODES, pieceSetById, useAppearance, type PieceSetDef } from './appearance'
@@ -44,6 +44,17 @@ function piecesFor(set: PieceSetDef): PieceRenderObject {
   return pieces
 }
 
+/** How many squares hold something different in two FENs. */
+function squaresChanged(a: string, b: string): number {
+  const expand = (fen: string) => fen.split(' ')[0].replace(/\d/g, (d) => '.'.repeat(Number(d)))
+  const x = expand(a)
+  const y = expand(b)
+  if (x.length !== y.length) return 64
+  let n = 0
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) n++
+  return n
+}
+
 export function GameBoard({ fen, orientation = 'white', arrows = [], lastMove, mark, check, hint, allowDragging = false, onPieceDrop, small = false }: Props) {
   const { appearance } = useAppearance()
   const board = boardById(appearance.board)
@@ -55,6 +66,15 @@ export function GameBoard({ fen, orientation = 'white', arrows = [], lastMove, m
   if (check) squareStyles[check] = { ...squareStyles[check], boxShadow: 'inset 0 0 0 3px var(--check)', background: 'var(--check-fill)' }
 
   const visible = usePageVisible()
+
+  // Animate a single move only (castling changes four squares). Jumping
+  // several moves at once sends pieces sliding across the board to the
+  // wrong-looking places, so those positions just appear.
+  const prevFen = useRef(fen)
+  const animate = !small && squaresChanged(prevFen.current, fen) <= 4
+  useEffect(() => {
+    prevFen.current = fen
+  }, [fen])
 
   const showCoords = appearance.coordinates && !small
   const coord: CSSProperties = { fontSize: 'max(10px, 2cqw)', fontWeight: 600 }
@@ -76,7 +96,7 @@ export function GameBoard({ fen, orientation = 'white', arrows = [], lastMove, m
           allowDrawingArrows: !small,
           onPieceDrop,
           showNotation: showCoords,
-          showAnimations: !small,
+          showAnimations: animate,
           animationDurationInMs: 160,
           lightSquareStyle: { backgroundColor: board.image ? 'transparent' : board.light },
           darkSquareStyle: { backgroundColor: board.image ? 'transparent' : board.dark },

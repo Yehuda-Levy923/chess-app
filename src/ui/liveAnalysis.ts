@@ -5,6 +5,7 @@ import type { EngineLine, Score } from '../review/types'
 import { getEngine } from '../stockfish/shared'
 
 export const LIVE_LINES = 3
+const START_DELAY_MS = 70
 
 export type Live = {
   fen: string
@@ -36,24 +37,41 @@ export function useLiveAnalysis(fen: string, enabled: boolean, memo: Map<string,
     setLive(known ?? { fen, depth: null, lines: [], over: null, error: null })
 
     const abort = new AbortController()
-    getEngine()
-      .analyseLive(fen, {
-        multiPv: LIVE_LINES,
-        signal: abort.signal,
-        onUpdate: (u) => {
-          // A deeper result from earlier stays until this search catches up.
-          const prev = memo.get(fen)
-          if (prev?.depth && prev.depth > u.depth) return
-          const next = { fen, depth: u.depth, lines: u.lines, over: null, error: null }
-          memo.set(fen, next)
-          setLive(next)
-        },
-      })
-      .catch((e) => {
-        if (e instanceof DOMException && e.name === 'AbortError') return
-        setLive((l) => ({ ...(l ?? { fen, depth: null, lines: [], over: null }), error: e instanceof Error ? e.message : String(e) }))
-      })
-    return () => abort.abort()
+    // Shallow depths arrive dozens of times a second; paint at most once a frame.
+    let frame = 0
+    let queued: Live | null = null
+    const paint = () => {
+      frame = 0
+      if (queued && !abort.signal.aborted) setLive(queued)
+      queued = null
+    }
+    // Wait a moment before starting: holding an arrow key flies through
+    // positions, and each would otherwise start and stop a search.
+    const start = setTimeout(() => {
+      getEngine()
+        .analyseLive(fen, {
+          multiPv: LIVE_LINES,
+          signal: abort.signal,
+          onUpdate: (u) => {
+            // A deeper result from earlier stays until this search catches up.
+            const prev = memo.get(fen)
+            if (prev?.depth && prev.depth > u.depth) return
+            const next = { fen, depth: u.depth, lines: u.lines, over: null, error: null }
+            memo.set(fen, next)
+            queued = next
+            if (!frame) frame = requestAnimationFrame(paint)
+          },
+        })
+        .catch((e) => {
+          if (e instanceof DOMException && e.name === 'AbortError') return
+          setLive((l) => ({ ...(l ?? { fen, depth: null, lines: [], over: null }), error: e instanceof Error ? e.message : String(e) }))
+        })
+    }, START_DELAY_MS)
+    return () => {
+      clearTimeout(start)
+      if (frame) cancelAnimationFrame(frame)
+      abort.abort()
+    }
   }, [fen, enabled, memo])
 
   return enabled && live?.fen === fen ? live : null

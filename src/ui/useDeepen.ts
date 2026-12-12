@@ -8,10 +8,18 @@ import type { Live } from './liveAnalysis'
 // While you sit on a move, the live engine keeps searching past the depth the
 // review used. When it gets deeper, the review is rebuilt with that search, so
 // labels, notes and accuracy follow the better evaluation. Rebuilding takes a
-// few hundred milliseconds, so it happens at most once per position every
-// THROTTLE_MS, plus once when you leave the move.
+// few hundred milliseconds on the main thread, so it never runs while you're
+// moving around: only once the search has settled for SETTLE_MS, or after you
+// leave the move, and then in idle time so it can't stall a key press.
 
-const THROTTLE_MS = 1500
+const SETTLE_MS = 2500
+
+/** Runs `fn` when the browser is idle (or within a second at the latest). */
+function whenIdle(fn: () => void) {
+  const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback
+  if (ric) ric(fn, { timeout: 1000 })
+  else setTimeout(fn, 50)
+}
 
 export type LabelChange = { ply: number; san: string; from: Label; to: Label }
 
@@ -34,9 +42,10 @@ export function useDeepen({ game, review, setReview, ply, live, onSaved }: Args)
   const [note, setNote] = useState<Deepening | null>(null)
   const reviewRef = useRef(review)
   reviewRef.current = review
-  const pending = useRef<{ ply: number; live: Live } | null>(null)
+  // Deeper searches waiting to be applied, by position.
+  const pending = useRef(new Map<number, Live>())
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const lastAt = useRef(new Map<number, number>())
+  const idleQueued = useRef(false)
   const saving = useRef<Promise<void> | null>(null)
   const latest = useRef({ game, setReview, onSaved })
   latest.current = { game, setReview, onSaved }
@@ -44,45 +53,62 @@ export function useDeepen({ game, review, setReview, ply, live, onSaved }: Args)
   const flush = () => {
     if (timer.current) clearTimeout(timer.current)
     timer.current = null
-    const p = pending.current
-    pending.current = null
-    const before = reviewRef.current
-    if (!p || !before || p.live.depth === null) return
-    lastAt.current.set(p.ply, Date.now())
-    const after = deepenReview(latest.current.game, before, p.ply, { fen: p.live.fen, depth: p.live.depth, lines: p.live.lines })
-    if (!after) return
-    // The position decides the move into it and the move out of it.
-    const changes: LabelChange[] = []
-    for (const i of [p.ply - 1, p.ply]) {
-      const a = before.moves[i]
-      const b = after.moves[i]
-      if (a && b && a.label !== b.label) changes.push({ ply: i + 1, san: a.san, from: a.label, to: b.label })
+    idleQueued.current = false
+    const todo = [...pending.current]
+    pending.current.clear()
+    let current = reviewRef.current
+    if (!current || todo.length === 0) return
+    let lastNote: Deepening | null = null
+    for (const [ply, live] of todo) {
+      if (live.depth === null) continue
+      const after = deepenReview(latest.current.game, current, ply, { fen: live.fen, depth: live.depth, lines: live.lines })
+      if (!after) continue
+      // The position decides the move into it and the move out of it.
+      const changes: LabelChange[] = []
+      for (const i of [ply - 1, ply]) {
+        const a = current.moves[i]
+        const b = after.moves[i]
+        if (a && b && a.label !== b.label) changes.push({ ply: i + 1, san: a.san, from: a.label, to: b.label })
+      }
+      current = after
+      if (changes.length) lastNote = { ply, depth: live.depth, changes }
     }
-    reviewRef.current = after
-    latest.current.setReview(after)
-    saving.current = (saving.current ?? Promise.resolve()).then(() => saveReview(after)).catch((e) => console.error(e))
-    if (changes.length) setNote({ ply: p.ply, depth: p.live.depth, changes })
+    if (current === reviewRef.current) return
+    const saved = current
+    reviewRef.current = saved
+    latest.current.setReview(saved)
+    saving.current = (saving.current ?? Promise.resolve()).then(() => saveReview(saved)).catch((e) => console.error(e))
+    if (lastNote) setNote(lastNote)
   }
 
-  // A deeper result for the position on the board: apply now, or when the throttle allows.
+  const flushSoon = () => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    if (idleQueued.current || pending.current.size === 0) return
+    idleQueued.current = true
+    whenIdle(flush)
+  }
+
+  // A deeper result for the position on the board: apply once the search settles.
   useEffect(() => {
     const stored = review?.analyses?.[ply]
     if (!live || live.depth === null || !stored || live.depth <= stored.depth) return
-    pending.current = { ply, live }
-    const wait = THROTTLE_MS - (Date.now() - (lastAt.current.get(ply) ?? 0))
-    if (wait <= 0) flush()
-    else if (!timer.current) timer.current = setTimeout(flush, wait)
-    // flush reads refs only, so it isn't a dependency.
+    pending.current.set(ply, live)
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(flushSoon, SETTLE_MS)
+    // flushSoon reads refs only, so it isn't a dependency.
   }, [live, ply, review])
 
-  // Leaving the move (or a variation starting) applies what's waiting.
-  useEffect(() => () => flush(), [ply, live === null])
+  // Leaving the move (or a variation starting) applies what's waiting, in idle time.
+  useEffect(() => () => flushSoon(), [ply, live === null])
 
-  // Leaving the screen: tell the rest of the app once the saves are done.
+  // Leaving the screen: apply and save, then tell the rest of the app.
   useEffect(
     () => () => {
-      flush()
-      saving.current?.then(() => latest.current.onSaved?.())
+      whenIdle(() => {
+        flush()
+        saving.current?.then(() => latest.current.onSaved?.())
+      })
     },
     [],
   )
