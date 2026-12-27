@@ -10,16 +10,28 @@ export function setSoundEnabled(on: boolean) {
   enabled = on
 }
 
-function audio(): AudioContext | null {
+/**
+ * Gets the first sound ready in an idle moment. Chrome stops the page for about a quarter of a second
+ * while it looks up the output device, which otherwise lands on the first move stepped to.
+ */
+export function prepareSound() {
+  requestIdleCallback(context)
+}
+
+function context(): AudioContext | null {
   if (!enabled || typeof window === 'undefined') return null
   try {
-    ctx ??= new AudioContext()
-    // Browsers start the context suspended until the first user gesture.
-    if (ctx.state === 'suspended') void ctx.resume()
-    return ctx
+    return (ctx ??= new AudioContext())
   } catch {
     return null
   }
+}
+
+function audio(): AudioContext | null {
+  const a = context()
+  // Browsers start the context suspended until the first user gesture.
+  if (a?.state === 'suspended') void a.resume()
+  return a
 }
 
 /** A wooden knock: band-passed noise with a fast decay. */

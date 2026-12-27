@@ -17,7 +17,7 @@ import { PracticeScreen, type PracticeFocus } from './ui/PracticeScreen'
 import { ReviewScreen } from './ui/ReviewScreen'
 import { Sidebar, type View } from './ui/Sidebar'
 import { ShortcutSheet, type Shortcut } from './ui/ShortcutSheet'
-import { setSoundEnabled } from './ui/sound'
+import { prepareSound, setSoundEnabled } from './ui/sound'
 import { ClockHome } from './tries/clock/ClockHome'
 import { DeskHome } from './tries/desk/DeskHome'
 
@@ -109,7 +109,7 @@ type ShellProps = { username: string; depth: number; onUsername: (u: string) => 
  * the whole window and returns to whichever page opened it.
  */
 function Shell({ username, depth, onUsername, onSettings }: ShellProps) {
-  const { facts } = useHistory()
+  const { facts, summariesLoaded } = useHistory()
   const [view, setViewState] = useState<View>(() => {
     const v = remembered('view', 'home') as View
     return VIEWS.includes(v) ? v : 'home'
@@ -126,6 +126,13 @@ function Shell({ username, depth, onUsername, onSettings }: ShellProps) {
   const [playSeed, setPlaySeed] = useState<{ fen: string; key: number } | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const closeShortcuts = useCallback(() => setShortcutsOpen(false), [])
+
+  // Once the app has been open and quiet for a while: during the opening the lookup takes two or three times as long.
+  useEffect(() => {
+    if (!summariesLoaded) return
+    const t = setTimeout(prepareSound, 4000)
+    return () => clearTimeout(t)
+  }, [summariesLoaded])
 
   const setView = useCallback((v: View) => {
     setViewState(v)
