@@ -175,7 +175,7 @@ export function GamesScreen({ username, onOpen }: Props) {
     if (frameRef.current) frameRef.current.scrollTop = 0
   }
 
-  if (error) {
+  if (error && !games) {
     return (
       <main className="games-page" ref={rootRef}>
         <h1 className="page-title">Games</h1>

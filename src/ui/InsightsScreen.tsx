@@ -215,7 +215,7 @@ export function InsightsScreen({ username, onOpen }: Props) {
     return () => window.removeEventListener('keydown', onKey)
   }, [pageVisible, tab, openTab])
 
-  if (error) {
+  if (error && !games) {
     return (
       <main className="insights-status">
         <p>{error}</p>

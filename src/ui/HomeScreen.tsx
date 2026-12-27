@@ -37,7 +37,7 @@ const signed = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x)}
 
 /** Where you stand today, your latest game, and the one thing most worth working on. */
 export function HomeScreen({ username, onUsername, onOpen, onView, onPractice, depth }: Props) {
-  const { games, facts, summaries, summariesLoaded, summaryById, byUuid, progress, error } = useHistory()
+  const { games, facts, summaries, summariesLoaded, summaryById, byUuid, progress, error, retry } = useHistory()
   // The game on the board is the one you last put there.
   const [boardId, setBoardId] = useState<string | null>(() => {
     try {
@@ -127,11 +127,13 @@ export function HomeScreen({ username, onUsername, onOpen, onView, onPractice, d
 
   if (!username) return <Welcome onUsername={onUsername} />
 
-  if (error) {
+  if (error && !games) {
     return (
       <main className="home">
         <h1 className="page-title">{today}</h1>
-        <p className="home-error">{error}</p>
+        <p className="home-error">
+          {error} <TryAgain retry={retry} />
+        </p>
       </main>
     )
   }
@@ -212,6 +214,11 @@ export function HomeScreen({ username, onUsername, onOpen, onView, onPractice, d
               </>
             )}
           </p>
+          {error && (
+            <p className="home-today">
+              {error} These are the games saved from last time. <TryAgain retry={retry} />
+            </p>
+          )}
         </div>
         {rating && (
           <div className="home-rating">
@@ -358,6 +365,21 @@ export function HomeScreen({ username, onUsername, onOpen, onView, onPractice, d
 
       {drill && <GamesDrawer {...drill} lookup={(id) => byUuid.get(id)} onOpen={onOpen} onClose={() => setDrill(null)} />}
     </main>
+  )
+}
+
+/** Asks chess.com again, after it couldn't be reached. */
+function TryAgain({ retry }: { retry: () => Promise<void> }) {
+  const [asking, setAsking] = useState(false)
+  const ask = async () => {
+    setAsking(true)
+    await retry()
+    setAsking(false)
+  }
+  return (
+    <button className="link-button" disabled={asking} onClick={ask}>
+      {asking ? 'Asking chess.com' : 'Try again'}
+    </button>
   )
 }
 
