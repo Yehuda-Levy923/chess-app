@@ -80,9 +80,15 @@ export function judgeMove(m: MoveToJudge, before: PositionAnalysis, after: Posit
     wpAfter,
     wpSecond: second ? winPercentFor(second.score, m.color) : null,
     inBook: m.inBook,
-    sacrifice: (mostHanging(m.fenAfter, m.color)?.gain ?? 0) - m.capturedValue,
+    // Working these two out for every move took half the time of building a review; classify reads them last, and only if it has to.
+    get sacrifice() {
+      return (mostHanging(m.fenAfter, m.color)?.gain ?? 0) - m.capturedValue
+    },
     isRecapture: m.isRecapture,
-    legalMoves: new Chess(m.fenBefore).moves().length,
+    get legalMoves() {
+      // perft(1) counts the legal moves; moves() would write each one out in notation as well.
+      return new Chess(m.fenBefore).perft(1)
+    },
     opponentLoss: m.opponentLoss,
   }
   return {
@@ -145,8 +151,17 @@ export type ClockInput = { clocks: (number | null)[]; base: number; increment: n
  * `analyses[0]` is the starting position and `analyses[i]` the position after
  * ply i, so there is one more analysis than there are moves. `clock` adds each
  * mover's remaining time and time spent, read from the PGN's [%clk] comments.
+ * With `rejudge`, only the moves at indexes `from` to `to` are judged again;
+ * the others are kept from that earlier review of the same game.
  */
-export function buildReview(gameId: string, moves: Move[], analyses: PositionAnalysis[], book: Book, clock?: ClockInput): Review {
+export function buildReview(
+  gameId: string,
+  moves: Move[],
+  analyses: PositionAnalysis[],
+  book: Book,
+  clock?: ClockInput,
+  rejudge?: { moves: ReviewedMove[]; from: number; to: number },
+): Review {
   if (analyses.length !== moves.length + 1) throw new Error(`need ${moves.length + 1} analyses, got ${analyses.length}`)
 
   const { plies: bookPlies, opening, byPly } = bookDepth(
@@ -156,6 +171,10 @@ export function buildReview(gameId: string, moves: Move[], analyses: PositionAna
 
   const reviewed: ReviewedMove[] = []
   for (let i = 0; i < moves.length; i++) {
+    if (rejudge && (i < rejudge.from || i > rejudge.to)) {
+      reviewed.push(rejudge.moves[i])
+      continue
+    }
     const m = moves[i]
     const color = m.color as Color
     const after = analyses[i + 1]

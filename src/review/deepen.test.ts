@@ -45,6 +45,15 @@ describe('deepenReview', () => {
     expect(deeper.accuracy.w).toBeGreaterThan(review.accuracy.w)
   })
 
+  it('judges again only what the position decides, with the same result as a full rebuild', () => {
+    for (let i = 0; i < fens.length - 1; i++) {
+      const deeper = deepenReview(game, review, i, { fen: fens[i], depth: 22, lines: [{ score: cp(-400), pv: [analyses[i].lines[0].pv[0]] }] })!
+      expect(deeper).toEqual(buildReview('g', moves, deeper.analyses!, getBook()))
+      const kept = deeper.moves.flatMap((m, k) => (m === review.moves[k] ? [k] : []))
+      expect(kept).toEqual(moves.map((_, k) => k).filter((k) => k < i - 1 || k > i + 1))
+    }
+  })
+
   it('ignores a search that is no deeper, or of another position', () => {
     expect(deepenReview(game, review, 5, { fen: fens[5], depth: 16, lines: [{ score: cp(0), pv: ['d8e7'] }] })).toBeNull()
     expect(deepenReview(game, review, 5, { fen: fens[4], depth: 22, lines: [{ score: cp(0), pv: ['g1f3'] }] })).toBeNull()

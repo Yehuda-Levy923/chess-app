@@ -43,10 +43,11 @@ export function classify(f: MoveFacts): Label {
   // hanging (out of check, say) without anyone deciding to give it up.
   if (
     (base === 'best' || base === 'excellent') &&
-    f.legalMoves > 1 &&
-    f.sacrifice >= MIN_SACRIFICE &&
     f.wpBefore < ALREADY_WINNING &&
-    f.wpAfter >= BRILLIANT_FLOOR
+    f.wpAfter >= BRILLIANT_FLOOR &&
+    // Last, because judgeMove only works these two out when they are read.
+    f.sacrifice >= MIN_SACRIFICE &&
+    f.legalMoves > 1
   ) {
     return 'brilliant'
   }

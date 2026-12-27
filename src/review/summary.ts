@@ -5,7 +5,7 @@ import { winPercentFor } from './accuracy'
 import { mateFor } from './format'
 import { allowsFork, hangs, makesPin } from './notes'
 import { phaseGrades, phaseStarts } from './phases'
-import type { Label, Review, Score } from './types'
+import type { Label, Review, ReviewedMove, Score } from './types'
 
 // A review reduced to what the insights read, about 2 KB a game instead of
 // 60 KB: per-ply arrays instead of move objects, and the tactical checks
@@ -150,14 +150,20 @@ function labelOf(m: Review['moves'][number]): Label {
   return new Chess(m.fenBefore).moves().length === 1 ? 'best' : 'brilliant'
 }
 
+// Kept by move: deepening a review replaces two or three of its moves and saves it again.
+const slowFlags = new WeakMap<ReviewedMove, number>()
+
 function tacticFlags(review: Review): number[] {
   return review.moves.map((m, i) => {
+    const known = slowFlags.get(m)
+    if (known !== undefined) return known | pinFlags(review, i)
     const them: Color = m.color === 'w' ? 'b' : 'w'
     const ok = GOOD_ENOUGH.includes(m.label)
     let f = 0
     if (mateFor(m.scoreBest, m.color) !== null) f |= TACTIC.mateAvailable | (ok && stillMating(m.scoreAfter, m.color) ? TACTIC.mateFound : 0)
     if (m.bestUci && allowsFork(m.fenBefore, m.bestUci, them)) f |= TACTIC.forkAvailable | (ok ? TACTIC.forkFound : 0)
     if (BAD.includes(m.label) && hangs(m.fenAfter, m.color)) f |= TACTIC.hung
+    slowFlags.set(m, f)
     return f | pinFlags(review, i)
   })
 }

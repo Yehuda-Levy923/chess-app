@@ -7,8 +7,8 @@ import type { Live } from './liveAnalysis'
 
 // While you sit on a move, the live engine keeps searching past the depth the
 // review used. When it gets deeper, the review is rebuilt with that search, so
-// labels, notes and accuracy follow the better evaluation. Rebuilding takes a
-// few hundred milliseconds, so it happens at most once per position every
+// labels, notes and accuracy follow the better evaluation. Each rebuild redraws
+// the screen and is saved, so it happens at most once per position every
 // THROTTLE_MS, plus once when you leave the move.
 
 const THROTTLE_MS = 1500
