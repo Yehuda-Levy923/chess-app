@@ -81,10 +81,6 @@ export function HomeScreen({ username, onUsername, onOpen, onView, onPractice, d
 
   const factsById = useMemo(() => new Map((facts ?? []).map((f) => [f.id, f])), [facts])
   const pool = useMemo(() => practicePool(summaries, (id) => factsById.get(id) ?? null), [summaries, factsById])
-  const unsolved = useMemo(() => {
-    const solved = loadSolved()
-    return pool.filter((p) => !solved.has(p.id)).length
-  }, [pool])
   // Positions still to solve, by the game they came from.
   const toSolve = useMemo(() => {
     const solved = loadSolved()
@@ -92,6 +88,7 @@ export function HomeScreen({ username, onUsername, onOpen, onView, onPractice, d
     for (const p of pool) if (!solved.has(p.id)) byGame.set(p.gameId, (byGame.get(p.gameId) ?? 0) + 1)
     return byGame
   }, [pool])
+  const unsolved = useMemo(() => [...toSolve.values()].reduce((sum, n) => sum + n, 0), [toSolve])
   // Your current run of wins; three or more and the fire flares when you open Home.
   const winRun = useMemo(() => {
     let n = 0

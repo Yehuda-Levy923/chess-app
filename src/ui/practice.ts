@@ -23,6 +23,24 @@ export type Puzzle = {
 
 export const PRACTICE_LABELS: Label[] = ['mistake', 'blunder', 'miss']
 
+// Kept per summary: a refresh that changes one game's review rebuilds only that game's positions.
+const puzzlesOf = new WeakMap<GameSummary, { side: Side; endTime: number; puzzles: Puzzle[] }>()
+
+function gamePuzzles(s: GameSummary, side: Side, endTime: number): Puzzle[] {
+  const known = puzzlesOf.get(s)
+  if (known && known.side === side && known.endTime === endTime) return known.puzzles
+  const mine = side === 'white' ? 'w' : 'b'
+  const puzzles: Puzzle[] = []
+  for (let i = 0; i < s.labels.length; i++) {
+    if (colorAt(s, i) !== mine) continue
+    const label = labelAt(s, i)
+    if (!PRACTICE_LABELS.includes(label)) continue
+    puzzles.push({ id: `${s.gameId}:${i}`, gameId: s.gameId, index: i, depth: s.depth, ply: s.firstPly + i, label, moveNumber: moveNumberAt(s, i), side, endTime })
+  }
+  puzzlesOf.set(s, { side, endTime, puzzles })
+  return puzzles
+}
+
 /**
  * Newest games first, in move order within a game. `game` says which colour
  * you played in a game, or null for a game that isn't in your history.
@@ -36,14 +54,7 @@ export function practicePool(
   for (const s of summaries) {
     if (only && !only.has(s.gameId)) continue
     const g = game(s.gameId)
-    if (!g) continue
-    const mine = g.side === 'white' ? 'w' : 'b'
-    for (let i = 0; i < s.labels.length; i++) {
-      if (colorAt(s, i) !== mine) continue
-      const label = labelAt(s, i)
-      if (!PRACTICE_LABELS.includes(label)) continue
-      out.push({ id: `${s.gameId}:${i}`, gameId: s.gameId, index: i, depth: s.depth, ply: s.firstPly + i, label, moveNumber: moveNumberAt(s, i), side: g.side, endTime: g.endTime })
-    }
+    if (g) for (const p of gamePuzzles(s, g.side, g.endTime)) out.push(p)
   }
   return out.sort((a, b) => b.endTime - a.endTime || a.index - b.index)
 }

@@ -11,6 +11,31 @@ const DB = 'chess-app'
 const REVIEWS = 'reviews'
 const SUMMARIES = 'summaries'
 const META = 'meta'
+/** In META: the MIN_SUMMARY_FORMAT every cached review is known to have a summary in. */
+const COMPLETE = 'summariesComplete'
+
+/**
+ * Every stored summary by key, once read. The screens ask for them again after
+ * each change, and reading ten thousand back takes about half a second.
+ */
+let known: Promise<Map<string, GameSummary>> | null = null
+/** Tells the app's other tabs that what they hold is out of date. */
+let otherTabs: BroadcastChannel | null = null
+
+/**
+ * Adds summaries just stored to the ones in memory. It doesn't wait for a first read that is still
+ * rebuilding old summaries, which would hold up showing a finished review: they join when it ends,
+ * ahead of whoever asks next.
+ */
+function remember(stored: [key: string, summary: GameSummary][]) {
+  otherTabs?.postMessage('changed')
+  known?.then(
+    (summaries) => {
+      for (const [k, s] of stored) summaries.set(k, s)
+    },
+    () => undefined,
+  )
+}
 
 let connection: Promise<IDBDatabase> | null = null
 
@@ -40,6 +65,10 @@ function connect(): Promise<IDBDatabase> {
     }
     req.onsuccess = () => {
       const db = req.result
+      if (!otherTabs) {
+        otherTabs = new BroadcastChannel('chess-app-summaries')
+        otherTabs.onmessage = () => (known = null)
+      }
       db.onversionchange = () => {
         db.close()
         connection = null
@@ -93,6 +122,7 @@ export async function saveReviews(entries: { review: Review; summary: GameSummar
     tx.objectStore(SUMMARIES).put(summary, key(summary.gameId, summary.depth))
   }
   await done(tx)
+  remember(entries.map(({ summary }) => [key(summary.gameId, summary.depth), summary]))
 }
 
 /**
@@ -102,17 +132,14 @@ export async function saveReviews(entries: { review: Review; summary: GameSummar
  */
 export async function saveSummaries(summaries: GameSummary[]): Promise<number> {
   const db = await open()
-  const reviewKeys = new Set(await request(db.transaction(REVIEWS).objectStore(REVIEWS).getAllKeys()))
+  const reviews = db.transaction(REVIEWS).objectStore(REVIEWS)
+  const reviewed = await Promise.all(summaries.map((s) => request(reviews.getKey(key(s.gameId, s.depth)))))
+  const kept = summaries.filter((_, i) => reviewed[i] !== undefined).map((s): [string, GameSummary] => [key(s.gameId, s.depth), s])
   const tx = db.transaction(SUMMARIES, 'readwrite')
-  let saved = 0
-  for (const s of summaries) {
-    const k = key(s.gameId, s.depth)
-    if (!reviewKeys.has(k)) continue
-    tx.objectStore(SUMMARIES).put(s, k)
-    saved++
-  }
+  for (const [k, s] of kept) tx.objectStore(SUMMARIES).put(s, k)
   await done(tx)
-  return saved
+  remember(kept)
+  return kept.length
 }
 
 /**
@@ -121,36 +148,48 @@ export async function saveSummaries(summaries: GameSummary[]): Promise<number> {
  */
 export async function allSummaries(): Promise<GameSummary[]> {
   try {
-    const db = await open()
-    const read = db.transaction([REVIEWS, SUMMARIES])
-    const [stored, summaryKeys, reviewKeys] = await Promise.all([
-      request(read.objectStore(SUMMARIES).getAll()) as Promise<GameSummary[]>,
-      request(read.objectStore(SUMMARIES).getAllKeys()),
-      request(read.objectStore(REVIEWS).getAllKeys()),
-    ])
-    // Summaries in an older format are rebuilt from their reviews, keeping the tactic flags.
-    const current = new Map<IDBValidKey, GameSummary>()
-    const outdated = new Map<IDBValidKey, GameSummary>()
-    stored.forEach((s, i) => ((s.format ?? 1) >= MIN_SUMMARY_FORMAT ? current : outdated).set(summaryKeys[i], s))
-    const summaries = [...current.values()]
-    for (const k of reviewKeys.filter((k) => !current.has(k))) {
-      const review = (await request(db.transaction(REVIEWS).objectStore(REVIEWS).get(k))) as Review | undefined
-      if (!review) continue
-      const summary = summarize(review, { tactics: outdated.get(k)?.tactics })
-      const tx = db.transaction(SUMMARIES, 'readwrite')
-      tx.objectStore(SUMMARIES).put(summary, k)
-      await done(tx)
-      summaries.push(summary)
-    }
+    known ??= readSummaries()
     const best = new Map<string, GameSummary>()
-    for (const s of summaries) {
+    for (const s of (await known).values()) {
       const prev = best.get(s.gameId)
       if (!prev || s.version > prev.version || (s.version === prev.version && s.depth > prev.depth)) best.set(s.gameId, s)
     }
     return [...best.values()]
   } catch {
+    known = null
     return []
   }
+}
+
+async function readSummaries(): Promise<Map<string, GameSummary>> {
+  const db = await open()
+  const read = db.transaction([SUMMARIES, META])
+  const [stored, complete] = await Promise.all([
+    request(read.objectStore(SUMMARIES).getAll()) as Promise<GameSummary[]>,
+    request(read.objectStore(META).get(COMPLETE)) as Promise<number | undefined>,
+  ])
+  // Summaries in an older format are rebuilt from their reviews, keeping the tactic flags.
+  const current = new Map<string, GameSummary>()
+  const outdated = new Map<string, GameSummary>()
+  for (const s of stored) ((s.format ?? 1) >= MIN_SUMMARY_FORMAT ? current : outdated).set(key(s.gameId, s.depth), s)
+  // A review is always stored with its summary, so once none is missing none will be. Checking again walks every
+  // cached review, which takes longer than reading the summaries.
+  if (complete === MIN_SUMMARY_FORMAT && outdated.size === 0) return current
+
+  const reviewKeys = (await request(db.transaction(REVIEWS).objectStore(REVIEWS).getAllKeys())) as string[]
+  for (const k of reviewKeys.filter((k) => !current.has(k))) {
+    // Read and written in one transaction, so a review saved meanwhile can't have its summary replaced by an older one.
+    const tx = db.transaction([REVIEWS, SUMMARIES], 'readwrite')
+    const review = (await request(tx.objectStore(REVIEWS).get(k))) as Review | undefined
+    if (!review) continue
+    const summary = summarize(review, { tactics: outdated.get(k)?.tactics })
+    tx.objectStore(SUMMARIES).put(summary, k)
+    await done(tx)
+    current.set(k, summary)
+  }
+  // Only a shortcut for next time: with the disk full, the summaries just read are still good.
+  await setMeta(COMPLETE, MIN_SUMMARY_FORMAT).catch(() => undefined)
+  return current
 }
 
 /** Every cached review in full. Heavy once many games are reviewed; prefer allSummaries. */
